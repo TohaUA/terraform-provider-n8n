@@ -4,11 +4,14 @@ page_title: "n8n_agent Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
   One AI agent, found by its ID or name.
+  n8n_agent puts the whole configuration into the Terraform state, with its instructions and server addresses.
 ---
 
 # n8n_agent (Data Source)
 
 One AI agent, found by its ID or name.
+
+`n8n_agent` puts the whole configuration into the Terraform state, with its instructions and server addresses.
 
 ## Example Usage
 

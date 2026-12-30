@@ -4,11 +4,14 @@ page_title: "n8n_agents Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
   All AI agents that the API key can see.
+  n8n_agent puts the whole configuration into the Terraform state, with its instructions and server addresses.
 ---
 
 # n8n_agents (Data Source)
 
 All AI agents that the API key can see.
+
+`n8n_agent` puts the whole configuration into the Terraform state, with its instructions and server addresses.
 
 ## Example Usage
 

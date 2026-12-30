@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -129,6 +131,8 @@ func attributesOf(fields []dataField) map[string]schema.Attribute {
 }
 
 func (a dataArgument) attribute(computed bool) schema.Attribute {
+	// n8n ignores an empty filter and returns everything.
+	checks := append([]validator.String{stringvalidator.LengthAtLeast(1)}, a.validators...)
 	switch a.kind {
 	case boolValue:
 		return schema.BoolAttribute{Required: a.required, Optional: !a.required, Computed: computed, MarkdownDescription: a.doc}
@@ -137,10 +141,10 @@ func (a dataArgument) attribute(computed bool) schema.Attribute {
 			Validators: []validator.Int64{int64validator.AtLeast(1)}}
 	case textsValue:
 		return schema.SetAttribute{Required: a.required, Optional: !a.required, Computed: computed, MarkdownDescription: a.doc,
-			ElementType: types.StringType}
+			ElementType: types.StringType, Validators: []validator.Set{setvalidator.ValueStringsAre(checks...)}}
 	default:
 		return schema.StringAttribute{Required: a.required, Optional: !a.required, Computed: computed, MarkdownDescription: a.doc,
-			Validators: a.validators}
+			Validators: checks}
 	}
 }
 
@@ -351,11 +355,15 @@ func (d *dataSource) Read(ctx context.Context, req datasource.ReadRequest, resp 
 		return
 	}
 	resp.State.Raw = req.Config.Raw
-	d.fill(ctx, found, resp)
+	d.fill(ctx, in, found, resp)
 }
 
-func (d *dataSource) fill(ctx context.Context, found map[string]any, resp *datasource.ReadResponse) {
+func (d *dataSource) fill(ctx context.Context, in dataInput, found map[string]any, resp *datasource.ReadResponse) {
 	for _, f := range d.definition.fields {
+		// Terraform requires a configured value to stay exactly as it is.
+		if _, configured := in.values[f.name]; configured {
+			continue
+		}
 		v, err := f.from(found)
 		if err != nil {
 			resp.Diagnostics = append(resp.Diagnostics, diag.NewErrorDiagnostic("Unexpected answer from n8n", err.Error()))

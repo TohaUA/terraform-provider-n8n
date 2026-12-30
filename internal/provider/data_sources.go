@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -17,6 +18,8 @@ import (
 )
 
 const defaultDataLimit = 100
+
+const needsAdmin = "Needs an API key of the instance owner or an admin."
 
 // collection declares a pair of data sources: one object, and the list of all.
 type collection struct {
@@ -32,8 +35,10 @@ type collection struct {
 	// lookup is the field that finds a single object besides its ID.
 	lookup    string
 	lookupKey string
-	query     url.Values
-	fields    []dataField
+	// anyCase marks a lookup in which upper and lower case do not matter.
+	anyCase bool
+	query   url.Values
+	fields  []dataField
 	// list replaces the usual way to list objects. The text is the value of the
 	// lookup, or empty for all.
 	list func(context.Context, *client.Client, dataInput, string) ([]map[string]any, error)
@@ -84,15 +89,22 @@ func (c collection) find(ctx context.Context, api *client.Client, in dataInput) 
 		return nil, err
 	}
 	var ids []string
+	var match map[string]any
 	for _, i := range all {
-		if id, _ := i["id"].(string); i[c.lookupKey] == want {
-			ids = append(ids, id)
+		value, _ := i[c.lookupKey].(string)
+		if value == want || c.anyCase && strings.EqualFold(value, want) {
+			id, _ := i["id"].(string)
+			ids, match = append(ids, id), i
 		}
 	}
 	switch len(ids) {
 	case 0:
 		return nil, fmt.Errorf("there is no %s with the %s %q, or the API key cannot see it", c.what, c.lookup, want)
 	case 1:
+		// Some API keys can list objects, but not read a single one.
+		if !slices.ContainsFunc(c.fields, func(f dataField) bool { return f.detail }) {
+			return match, nil
+		}
 		return c.getObject(ctx, api, in, ids[0])
 	default:
 		return nil, fmt.Errorf("%d %s have the %s %q; use id to choose one of these: %s",
@@ -102,9 +114,14 @@ func (c collection) find(ctx context.Context, api *client.Client, in dataInput) 
 
 func (c collection) definitions() []dataDefinition {
 	either := []validator.String{stringvalidator.ExactlyOneOf(path.MatchRoot("id"), path.MatchRoot(c.lookup)), stringvalidator.LengthAtLeast(1)}
+	exact := "Exact " + c.lookup + " of the " + c.what + ". It is an error if several have it."
+	if c.anyCase {
+		exact = c.lookup + " of the " + c.what + ". Upper and lower case do not matter."
+		exact = strings.ToUpper(exact[:1]) + exact[1:]
+	}
 	single := append(slices.Clone(c.scope),
 		dataArgument{name: "id", doc: "ID of the " + c.what + ". Set either this or `" + c.lookup + "`.", validators: either},
-		dataArgument{name: c.lookup, doc: "Exact " + c.lookup + " of the " + c.what + ". It is an error if several have it."})
+		dataArgument{name: c.lookup, doc: exact})
 	listed := slices.DeleteFunc(slices.Clone(c.fields), func(f dataField) bool { return f.detail })
 	note := ""
 	if c.note != "" {
@@ -191,7 +208,8 @@ func collections() []collection {
 			note:  "The nodes are left out, because they can hold private data.",
 			query: url.Values{"excludePinnedData": {"true"}},
 			filters: []dataArgument{
-				{name: "tags", kind: textsValue, query: "tags", doc: "Only workflows with all of these tags, given by name."},
+				{name: "tags", kind: textsValue, query: "tags", doc: "Only workflows with all of these tags, given by name.",
+					validators: []validator.String{stringvalidator.RegexMatches(regexp.MustCompile(`^[^,]*$`), "must not contain a comma, because n8n reads it as the start of the next tag")}},
 				{name: "published", kind: boolValue, query: "active", doc: "Only workflows that are published, or that are not."},
 				projectFilter("workflows"),
 			},
@@ -199,7 +217,7 @@ func collections() []collection {
 				q := in.query()
 				q.Set("excludePinnedData", "true")
 				q.Set("includeParentFolder", "true")
-				if name != "" {
+				if client.CanFilterByName(name) {
 					q.Set("name", name)
 				}
 				return api.ListObjects(ctx, 0, q, "workflows")
@@ -216,12 +234,12 @@ func collections() []collection {
 		},
 		{
 			singular: "credential", plural: "credentials", what: "credential", whats: "credentials", path: "credentials", lookup: "name", lookupKey: "name",
-			note: "Only information about the credential. n8n never returns its secret data.",
+			note: "Only information about the credential. n8n never returns its secret data. " + needsAdmin,
 			fields: withTimes(
 				text("id", "id", "Credential ID."), text("name", "name", "Credential name."), text("type", "type", "Credential type, such as `httpBasicAuth`."),
 				detail(text("description", "description", "Description.")),
 				dataField{name: "project_id", value: owner("credential:owner", "id"),
-					doc: "Project that owns the credential. Empty when n8n does not reveal it to the API key's owner."},
+					doc: "Project that owns the credential. Empty when the API key lacks the scope to list credentials."},
 			),
 			// Only the list has the project, and only the object has the description.
 			get: func(ctx context.Context, api *client.Client, _ dataInput, id string) (map[string]any, error) {
@@ -250,7 +268,8 @@ func collections() []collection {
 			fields: withTimes(text("id", "id", "Tag ID."), text("name", "name", "Tag name.")),
 		},
 		{
-			singular: "user", plural: "users", what: "user", whats: "users", path: "users", lookup: "email", lookupKey: "email",
+			singular: "user", plural: "users", what: "user", whats: "users", path: "users", lookup: "email", lookupKey: "email", anyCase: true,
+			note:    "Names and email addresses become part of the Terraform state.",
 			query:   url.Values{"includeRole": {"true"}},
 			filters: []dataArgument{projectFilter("users")},
 			fields: withTimes(
@@ -298,6 +317,7 @@ func collections() []collection {
 		},
 		{
 			singular: "agent", plural: "agents", what: "AI agent", whats: "AI agents", path: "agents", lookup: "name", lookupKey: "name",
+			note:    "`n8n_agent` puts the whole configuration into the Terraform state, with its instructions and server addresses.",
 			filters: []dataArgument{projectFilter("agents")},
 			fields: withTimes(
 				text("id", "id", "Agent ID."), text("name", "name", "Agent name."), text("project_id", "projectId", "Project that owns the agent."),
@@ -376,7 +396,7 @@ func otherDataSources() []dataDefinition {
 			},
 		},
 		{
-			name: "executions", doc: "Executions of workflows, newest first. The data of the runs is left out, because it can hold secrets.",
+			name: "executions", doc: "Executions of workflows, newest first. Running ones are included only with `status = \"running\"`. The data of the runs is left out, because it can hold secrets.",
 			arguments: []dataArgument{
 				{name: "status", query: "status", doc: "Only executions with this status, such as `error` or `success`."},
 				{name: "workflow_id", query: "workflowId", doc: "Only executions of this workflow."},
@@ -407,7 +427,7 @@ func otherDataSources() []dataDefinition {
 			},
 		},
 		{
-			name: "community_packages", doc: "Installed community packages.",
+			name: "community_packages", doc: "Installed community packages. " + needsAdmin,
 			fields: []dataField{{name: "packages", key: "packages", kind: objectsValue, doc: "The packages, sorted by name.", fields: []dataField{
 				text("name", "packageName", "npm package name."), text("version", "installedVersion", "Installed version."),
 				text("update_available", "updateAvailable", "Newer version, if there is one."),
@@ -424,7 +444,7 @@ func otherDataSources() []dataDefinition {
 			},
 		},
 		{
-			name: "roles", doc: "Roles that n8n knows, with their permissions.",
+			name: "roles", doc: "Roles that n8n knows, with their permissions. " + needsAdmin,
 			fields: []dataField{{name: "roles", key: "roles", kind: objectsValue, doc: "The roles.", fields: []dataField{
 				text("slug", "slug", "Identifier, such as `global:member`."), text("name", "displayName", "Name shown in n8n."),
 				text("description", "description", "Description."), text("type", "roleType", "What the role applies to: `global` or `project`."),
@@ -438,7 +458,7 @@ func otherDataSources() []dataDefinition {
 			},
 		},
 		{
-			name: "insights_summary", doc: "Summary of production executions. Without a licence, n8n shows only a short period, so a longer one is an error.",
+			name: "insights_summary", doc: "Summary of production executions. Without a licence, n8n shows only a short period, so a longer one is an error. " + needsAdmin,
 			arguments: []dataArgument{
 				{name: "start_date", query: "startDate", doc: "Start of the period, such as `2026-01-02T00:00:00Z`. Defaults to seven days ago."},
 				{name: "end_date", query: "endDate", doc: "End of the period. Defaults to now."},
@@ -456,7 +476,7 @@ func otherDataSources() []dataDefinition {
 			},
 		},
 		{
-			name: "security_audit", doc: "Runs n8n's security audit and returns its report. The audit runs on every plan.",
+			name: "security_audit", doc: "Runs n8n's security audit and returns its report. The audit runs on every plan. " + needsAdmin,
 			arguments: []dataArgument{
 				{name: "categories", kind: textsValue, doc: "What to check: `credentials`, `database`, `nodes`, `filesystem` or `instance`. Defaults to all."},
 				{name: "days_abandoned_workflow", kind: intValue, doc: "After how many days without an execution a workflow counts as abandoned. Defaults to n8n's setting."},

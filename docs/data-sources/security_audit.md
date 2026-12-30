@@ -3,12 +3,12 @@
 page_title: "n8n_security_audit Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
-  Runs n8n's security audit and returns its report. The audit runs on every plan.
+  Runs n8n's security audit and returns its report. The audit runs on every plan. Needs an API key of the instance owner or an admin.
 ---
 
 # n8n_security_audit (Data Source)
 
-Runs n8n's security audit and returns its report. The audit runs on every plan.
+Runs n8n's security audit and returns its report. The audit runs on every plan. Needs an API key of the instance owner or an admin.
 
 ## Example Usage
 

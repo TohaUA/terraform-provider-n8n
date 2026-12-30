@@ -4,14 +4,14 @@ page_title: "n8n_credential Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
   One credential, found by its ID or name.
-  Only information about the credential. n8n never returns its secret data.
+  Only information about the credential. n8n never returns its secret data. Needs an API key of the instance owner or an admin.
 ---
 
 # n8n_credential (Data Source)
 
 One credential, found by its ID or name.
 
-Only information about the credential. n8n never returns its secret data.
+Only information about the credential. n8n never returns its secret data. Needs an API key of the instance owner or an admin.
 
 ## Example Usage
 
@@ -33,6 +33,6 @@ data "n8n_credential" "smtp" {
 
 - `created_at` (String) When it was created.
 - `description` (String) Description.
-- `project_id` (String) Project that owns the credential. Empty when n8n does not reveal it to the API key's owner.
+- `project_id` (String) Project that owns the credential. Empty when the API key lacks the scope to list credentials.
 - `type` (String) Credential type, such as `httpBasicAuth`.
 - `updated_at` (String) When it was last changed.

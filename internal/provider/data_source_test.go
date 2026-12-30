@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,12 +238,11 @@ data "n8n_executions" "failed" {
 		output("owner", "data.n8n_user.owner.role") +
 		output("pending", "data.n8n_user.owner.pending") +
 		output("role", `contains(one([for r in data.n8n_roles.all.roles : r.scopes if r.slug == "global:owner"]), "tag:create")`) +
-		output("packages", "length(data.n8n_community_packages.all.packages) >= 0") +
 		output("insights", "data.n8n_insights_summary.week.failure_rate.unit") +
 		output("audit", "can(keys(jsondecode(data.n8n_security_audit.database.report))) && can(keys(jsondecode(data.n8n_security_audit.instance.report)))") +
-		output("executions", "length(data.n8n_executions.failed.executions) <= 5")
+		output("executions", "can(data.n8n_executions.failed.executions[*].id)")
 	dataTest(t, resource.TestStep{Config: cfg, Check: outputs(map[string]string{
-		"owner": "global:owner", "pending": "false", "role": "true", "packages": "true", "insights": "ratio", "audit": "true", "executions": "true",
+		"owner": "global:owner", "pending": "false", "role": "true", "insights": "ratio", "audit": "true", "executions": "true",
 	})})
 }
 
@@ -257,6 +257,9 @@ func TestAccData_lookupErrors(t *testing.T) {
 		step(`data "n8n_tag" "t" {}`, `only\s+one`),
 		step("data \"n8n_tag\" \"t\" {\n  id = \"a\"\n  name = \"b\"\n}", `only\s+one`),
 		step(`data "n8n_executions" "e" { limit = 0 }`, `at\s+least\s+1`),
+		step(`data "n8n_executions" "e" { workflow_id = "" }`, `at\s+least\s+1`),
+		step(`data "n8n_workflows" "w" { tags = [""] }`, `at\s+least\s+1`),
+		step(`data "n8n_workflows" "w" { tags = ["a,b"] }`, `comma`),
 		step(fmt.Sprintf(`
 resource "n8n_workflow" "w" {
   count      = 2
@@ -358,5 +361,79 @@ func TestData_communityPackages(t *testing.T) {
 	got := dataValue(t, s, first.AtName("version")) + dataValue(t, s, first.AtName("failed_loading")) + dataValue(t, s, first.AtName("node_types"))
 	if got != `"1.0.0"true["n8n-nodes-b.b"]` {
 		t.Errorf("package = %s", got)
+	}
+}
+
+func TestData_argumentsReachN8n(t *testing.T) {
+	str, project := func(s string) attr.Value { return types.StringValue(s) }, types.StringValue("P")
+	tags := types.SetValueMust(types.StringType, []attr.Value{types.StringValue("a"), types.StringValue("b")})
+	const none = `{"data":[],"nextCursor":null}`
+	for name, tc := range map[string]struct {
+		call, answer string
+		args         map[string]attr.Value
+		query        []string
+	}{
+		"n8n_executions": {"GET /executions", none, map[string]attr.Value{
+			"status": str("error"), "workflow_id": str("W"), "project_id": project,
+			"started_after": str("2026-01-01T00:00:00Z"), "started_before": str("2026-01-02T00:00:00Z"), "limit": types.Int64Value(7),
+		}, []string{"status=error", "workflowId=W", "projectId=P", "startedAfter=2026-01-01T00%3A00%3A00Z", "startedBefore=2026-01-02T00%3A00%3A00Z", "limit=7"}},
+		"n8n_insights_summary": {"GET /insights/summary", `{}`, map[string]attr.Value{
+			"start_date": str("2026-01-01T00:00:00Z"), "end_date": str("2026-01-02T00:00:00Z"), "project_id": project,
+		}, []string{"startDate=2026-01-01T00%3A00%3A00Z", "endDate=2026-01-02T00%3A00%3A00Z", "projectId=P"}},
+		"n8n_workflows": {"GET /workflows", none, map[string]attr.Value{
+			"tags": tags, "published": types.BoolValue(false), "project_id": project,
+		}, []string{"tags=a%2Cb", "active=false", "projectId=P", "excludePinnedData=true"}},
+		"n8n_users":  {"GET /users", none, map[string]attr.Value{"project_id": project}, []string{"projectId=P", "includeRole=true"}},
+		"n8n_agents": {"GET /agents", none, map[string]attr.Value{"project_id": project}, []string{"projectId=P"}},
+		"n8n_skills": {"GET /skills", none, map[string]attr.Value{"project_id": project}, []string{"projectId=P"}},
+		"n8n_data_table_rows": {"GET /data-tables/T/rows", none, map[string]attr.Value{
+			"data_table_id": str("T"), "filter": str("{}"),
+		}, []string{"filter=%7B%7D", "sortBy=id%3Aasc", "limit=100"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, calls := fakeServer(t, map[string]string{tc.call: tc.answer})
+			if _, diags := readData(t, c, name, tc.args); diags.HasError() {
+				t.Fatal(diags)
+			}
+			_, query, _ := strings.Cut(strings.TrimSpace(calls()), "?")
+			got := strings.Split(query, "&")
+			for _, want := range tc.query {
+				if !slices.Contains(got, want) {
+					t.Errorf("%s is not in the query %v", want, got)
+				}
+			}
+		})
+	}
+}
+
+// A key without admin rights can list users, but not read a single one.
+func TestData_userByEmailNeedsOnlyTheList(t *testing.T) {
+	c, calls := fakeServer(t, map[string]string{"GET /users": `{"data":[{"id":"U","email":"ann@example.com"}],"nextCursor":null}`})
+	s, diags := readData(t, c, "n8n_user", map[string]attr.Value{"email": types.StringValue("Ann@Example.com")})
+	if diags.HasError() {
+		t.Fatalf("%v\ncalls: %s", diags, calls())
+	}
+	if got := dataValue(t, s, path.Root("id")) + dataValue(t, s, path.Root("email")); got != `"U""Ann@Example.com"` {
+		t.Errorf("user = %s, want the ID and the configured spelling", got)
+	}
+}
+
+// PostgreSQL takes a backslash in n8n's name filter for an escape character.
+func TestData_nameWithBackslash(t *testing.T) {
+	c, calls := fakeServer(t, map[string]string{
+		"GET /workflows":          `{"data":[{"id":"W","name":"a\\b"}],"nextCursor":null}`,
+		"GET /workflows/W":        `{"id":"W","name":"a\\b"}`,
+		"GET /projects/P/folders": `{"count":1,"data":[{"id":"F","name":"a\\b"}]}`,
+	})
+	for name, args := range map[string]map[string]attr.Value{
+		"n8n_workflow": {"name": types.StringValue(`a\b`)},
+		"n8n_folder":   {"name": types.StringValue(`a\b`), "project_id": types.StringValue("P")},
+	} {
+		if _, diags := readData(t, c, name, args); diags.HasError() {
+			t.Errorf("%s: %v", name, diags)
+		}
+	}
+	if got := calls(); strings.Contains(got, "name=") || strings.Contains(got, "filter=") {
+		t.Errorf("the name was sent: %s", got)
 	}
 }

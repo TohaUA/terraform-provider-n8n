@@ -4,11 +4,14 @@ page_title: "n8n_users Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
   All users that the API key can see.
+  Names and email addresses become part of the Terraform state.
 ---
 
 # n8n_users (Data Source)
 
 All users that the API key can see.
+
+Names and email addresses become part of the Terraform state.
 
 ## Example Usage
 

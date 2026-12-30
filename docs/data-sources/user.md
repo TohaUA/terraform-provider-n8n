@@ -4,11 +4,14 @@ page_title: "n8n_user Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
   One user, found by its ID or email.
+  Names and email addresses become part of the Terraform state.
 ---
 
 # n8n_user (Data Source)
 
 One user, found by its ID or email.
+
+Names and email addresses become part of the Terraform state.
 
 ## Example Usage
 
@@ -23,7 +26,7 @@ data "n8n_user" "ann" {
 
 ### Optional
 
-- `email` (String) Exact email of the user. It is an error if several have it.
+- `email` (String) Email of the user. Upper and lower case do not matter.
 - `id` (String) ID of the user. Set either this or `email`.
 
 ### Read-Only

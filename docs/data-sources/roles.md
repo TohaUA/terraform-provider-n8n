@@ -3,12 +3,12 @@
 page_title: "n8n_roles Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
-  Roles that n8n knows, with their permissions.
+  Roles that n8n knows, with their permissions. Needs an API key of the instance owner or an admin.
 ---
 
 # n8n_roles (Data Source)
 
-Roles that n8n knows, with their permissions.
+Roles that n8n knows, with their permissions. Needs an API key of the instance owner or an admin.
 
 ## Example Usage
 

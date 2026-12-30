@@ -3,12 +3,12 @@
 page_title: "n8n_insights_summary Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
-  Summary of production executions. Without a licence, n8n shows only a short period, so a longer one is an error.
+  Summary of production executions. Without a licence, n8n shows only a short period, so a longer one is an error. Needs an API key of the instance owner or an admin.
 ---
 
 # n8n_insights_summary (Data Source)
 
-Summary of production executions. Without a licence, n8n shows only a short period, so a longer one is an error.
+Summary of production executions. Without a licence, n8n shows only a short period, so a longer one is an error. Needs an API key of the instance owner or an admin.
 
 ## Example Usage
 

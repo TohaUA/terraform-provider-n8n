@@ -31,11 +31,16 @@ func (c *Client) ListObjects(ctx context.Context, limit int, query url.Values, s
 	return listUpTo[map[string]any](ctx, c, segmentPath(segments), query, limit)
 }
 
-// ListFolders returns the folders of a project. An empty name means all of them.
+// CanFilterByName reports whether n8n finds this name. It searches with LIKE, and
+// PostgreSQL takes a backslash there for an escape character.
+func CanFilterByName(name string) bool { return name != "" && !strings.Contains(name, `\`) }
+
+// ListFolders returns the folders of a project. The name only narrows them down:
+// n8n also finds longer names.
 func (c *Client) ListFolders(ctx context.Context, projectID, name string) ([]map[string]any, error) {
 	const take = 100
 	q := url.Values{"take": {strconv.Itoa(take)}}
-	if name != "" {
+	if CanFilterByName(name) {
 		filter, err := json.Marshal(map[string]string{"name": name})
 		if err != nil {
 			return nil, err

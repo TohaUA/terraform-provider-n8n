@@ -3,12 +3,12 @@
 page_title: "n8n_community_packages Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
-  Installed community packages.
+  Installed community packages. Needs an API key of the instance owner or an admin.
 ---
 
 # n8n_community_packages (Data Source)
 
-Installed community packages.
+Installed community packages. Needs an API key of the instance owner or an admin.
 
 ## Example Usage
 

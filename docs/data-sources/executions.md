@@ -3,12 +3,12 @@
 page_title: "n8n_executions Data Source - terraform-provider-n8n"
 subcategory: ""
 description: |-
-  Executions of workflows, newest first. The data of the runs is left out, because it can hold secrets.
+  Executions of workflows, newest first. Running ones are included only with status = "running". The data of the runs is left out, because it can hold secrets.
 ---
 
 # n8n_executions (Data Source)
 
-Executions of workflows, newest first. The data of the runs is left out, because it can hold secrets.
+Executions of workflows, newest first. Running ones are included only with `status = "running"`. The data of the runs is left out, because it can hold secrets.
 
 ## Example Usage
 
