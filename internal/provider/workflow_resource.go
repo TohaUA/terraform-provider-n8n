@@ -69,7 +69,7 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					"Fields that n8n adds by itself are not reported as drift. Neither are `nodeGroups` and `pinData` " +
 					"that were added in the editor; they are kept.",
 				Validators:    []validator.String{definitionValidator{}},
-				PlanModifiers: []planmodifier.String{ignoreFormatting{}},
+				PlanModifiers: []planmodifier.String{ignoreFormatting{same: sameDefinition}},
 			},
 			"published": schema.BoolAttribute{
 				Optional: true,

@@ -255,13 +255,11 @@ func removedSettings(old, updated map[string]any) []string {
 // unpublished draft must differ from the configuration either way: from true,
 // so that the draft gets replaced, and from false, so that it is taken down.
 func publishedState(prior types.Bool, w *client.Workflow) bool {
-	if w.ActiveVersionID == "" {
-		return false
-	}
-	if prior.ValueBool() {
-		return w.ActiveVersionID == w.VersionID
-	}
-	return true
+	return publishedVersion(prior, w.VersionID, w.ActiveVersionID)
+}
+
+func publishedVersion(prior types.Bool, current, active string) bool {
+	return active != "" && (!prior.ValueBool() || active == current)
 }
 
 type definitionValidator struct{}
@@ -285,7 +283,9 @@ func (definitionValidator) ValidateString(_ context.Context, req validator.Strin
 
 // ignoreFormatting plans no change when only the layout of the JSON, or a key
 // that is not managed, differs from the state.
-type ignoreFormatting struct{}
+type ignoreFormatting struct {
+	same func(a, b string) bool
+}
 
 func (ignoreFormatting) Description(context.Context) string {
 	return "Ignores formatting and unmanaged keys."
@@ -293,11 +293,11 @@ func (ignoreFormatting) Description(context.Context) string {
 
 func (m ignoreFormatting) MarkdownDescription(ctx context.Context) string { return m.Description(ctx) }
 
-func (ignoreFormatting) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+func (m ignoreFormatting) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
 	if req.StateValue.IsNull() || req.PlanValue.IsNull() || req.PlanValue.IsUnknown() {
 		return
 	}
-	if sameDefinition(req.StateValue.ValueString(), req.PlanValue.ValueString()) {
+	if m.same(req.StateValue.ValueString(), req.PlanValue.ValueString()) {
 		resp.PlanValue = req.StateValue
 	}
 }
