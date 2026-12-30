@@ -2,7 +2,9 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"regexp"
+	"unicode/utf16"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -75,6 +77,29 @@ func notBlank() validator.String {
 // trimmed is for names that n8n trims, which would be a change on every plan.
 func trimmed() validator.String {
 	return stringvalidator.RegexMatches(trimmedPattern, "must not start or end with a space")
+}
+
+// textLength counts the way n8n does: characters beyond U+FFFF, such as most
+// emoji, count twice.
+func textLength(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// lengthAtMost limits the textLength.
+type lengthAtMost int
+
+func (n lengthAtMost) Description(context.Context) string {
+	return fmt.Sprintf("must have at most %d characters", int(n))
+}
+
+func (n lengthAtMost) MarkdownDescription(ctx context.Context) string { return n.Description(ctx) }
+
+func (n lengthAtMost) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if got := textLength(req.ConfigValue.ValueString()); got > int(n) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Text is too long",
+			fmt.Sprintf("Attribute %s %s, got %d.", req.Path, n.Description(ctx), got))
+	}
 }
 
 func idAttribute() schema.StringAttribute {

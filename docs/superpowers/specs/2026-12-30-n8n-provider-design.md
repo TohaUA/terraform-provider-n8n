@@ -104,7 +104,8 @@ the key owner's personal project. Free instances cannot list projects, so docs s
 ID from another resource's `project_id`. Changing it:
 - workflows and credentials: moved in place with their `transfer` endpoints;
 - data tables, folders and agents: no transfer endpoint, so a plan-time error. Never an
-  automatic replacement, because that would delete data. `-replace` stays available.
+  automatic replacement, because that would delete data. For an agent,
+  `terraform taint` replaces it on purpose; `-replace` runs into the same error.
 
 ### `n8n_workflow`
 - `name`, `description`, `tag_ids` (set), `published` (bool, default false), `project_id`
@@ -184,13 +185,24 @@ ID from another resource's `project_id`. Changing it:
 - `config` (JSON, same comparison as workflows), `tools` (JSON), `available_in_mcp`,
   `project_id`, `published`. `name` is computed from `config.name`, which is what n8n uses.
 - The update endpoint changes only `config`. `tools` and `available_in_mcp` can be set only on
-  create; changing them is a plan-time error that suggests `-replace`.
+  create; changing them is a plan-time error that suggests `terraform taint`.
 - Update reads the current config hash and sends it. A conflict is an error, not an overwrite.
+- n8n cannot move an agent to another project: changing `project_id` is a plan-time error.
+- n8n silently drops configuration keys it does not know. The provider warns and names them.
+- Everything added in n8n, such as tools, skills and integrations, shows as drift. n8n keeps a
+  section that an update leaves out, so the provider empties sections that `config` lacks. It
+  warns in the plan, and refuses the update if the agent changed after the plan.
+- A reference that n8n drops without an error (skill, credential, tool, agent) is an error.
+- Archived agents are reported as drift and restored on apply, like workflows **(call)**.
 
 ### `n8n_skill`
 - `name`, `description`, `instructions`, `references`, `scope`, `project_id`,
-  `available_to_assistant`, `available_to_mcp`. Update sends the current `skillHash`.
-- Skills synced from GitHub are read-only in n8n: updating one is a clear error.
+  `available_to_assistant`, `available_to_mcp`. Update sends the `skillHash` that the plan was
+  made from, so an edit made after the plan is a conflict and is not overwritten.
+- Skills synced from GitHub are read-only in n8n. n8n's refusal is passed on with a hint. The
+  provider cannot refuse by itself, because `source` stays `github` after the sync is stopped.
+- n8n refuses to delete a skill in use. Terraform deletes before it updates, so removing a skill
+  from an agent and deleting it in one apply needs `create_before_destroy` on the skill.
 
 ### `n8n_ai_preference`
 - `content`, `scope` (`user`, `project`, `instance`), `project_id`, `user_id`.
@@ -199,9 +211,9 @@ ID from another resource's `project_id`. Changing it:
 - One per instance. Create adopts and updates the existing settings.
 - Destroy only removes the resource from state and leaves settings unchanged, with a warning **(call)**.
 - Fields set by environment variables return 409, surfaced as an explanation.
-- `exporterHeaders` may hold tokens: `exporter_headers_wo` plus a version. Unlike credentials, the
-  API returns them and needs them on every update. When the version is unchanged, the provider
-  reads the current value and sends it back without storing it.
+- `exporterHeaders` may hold tokens: `exporter_headers_wo` plus a version. n8n returns the header
+  names with masked values, and keeps the stored value of a header that is sent back masked. When
+  the version is unchanged, the provider sends the masked headers back.
 
 ### `n8n_custom_field`
 - Absent from 3.7.6 and present in 3.8.0 source. Added last, tested against 3.8. On older

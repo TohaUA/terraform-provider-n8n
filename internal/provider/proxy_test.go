@@ -37,13 +37,13 @@ func interceptingProxy(t *testing.T, intercept func(http.ResponseWriter, *http.R
 	return fmt.Sprintf("provider \"n8n\" { base_url = %q }\n", srv.URL)
 }
 
-// recordingProxy keeps the bodies of PATCH requests.
-func recordingProxy(t *testing.T) (string, func() []map[string]any) {
+// recordingProxy keeps the bodies of requests with the method.
+func recordingProxy(t *testing.T, method string) (string, func() []map[string]any) {
 	t.Helper()
 	var mu sync.Mutex
 	var bodies []map[string]any
 	provider := interceptingProxy(t, func(_ http.ResponseWriter, r *http.Request) bool {
-		if r.Method == http.MethodPatch {
+		if r.Method == method {
 			b, _ := io.ReadAll(r.Body)
 			r.Body = io.NopCloser(bytes.NewReader(b))
 			var m map[string]any
