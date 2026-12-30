@@ -18,8 +18,12 @@ This is an independent community project. It is not affiliated with n8n GmbH.
 | `n8n_credential` | Credentials, with secret data that never reaches the state |
 | `n8n_folder` | Folders (needs the free Community registration) |
 | `n8n_tag` | Tags |
+| `n8n_data_table` | Data tables and their columns |
+| `n8n_data_table_row` | Single rows of a data table, for seed data and small lookup tables |
+| `n8n_community_package` | Community packages, in an exact version |
+| `n8n_user` | Users: invites members and chat users |
 
-Data tables, community packages, users, agents, skills, settings and data sources are planned.
+Agents, skills, settings and data sources are planned.
 
 Out of scope: features that need a paid licence, such as variables, projects, SSO and source
 control, and anything that n8n offers only through its private API.
