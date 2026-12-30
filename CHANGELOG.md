@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.1](https://github.com/TohaUA/terraform-provider-n8n/compare/v0.1.0...v0.1.1) (2026-12-30)
+
+### Bug Fixes
+
+* document the provider address that OpenTofu needs, test on PostgreSQL ([#8](https://github.com/TohaUA/terraform-provider-n8n/issues/8)) ([215341d](https://github.com/TohaUA/terraform-provider-n8n/commit/215341df92fb785f8fa19ed45baf2559e8749c73))
+
 ## [0.1.0](https://github.com/TohaUA/terraform-provider-n8n/compare/v0.0.0...v0.1.0) (2026-12-30)
 
 ### Features
