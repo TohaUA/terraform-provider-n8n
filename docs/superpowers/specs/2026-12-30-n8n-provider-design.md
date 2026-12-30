@@ -188,13 +188,20 @@ ID from another resource's `project_id`. Changing it:
 - Update reads the current config hash and sends it. A conflict is an error, not an overwrite.
 - n8n cannot move an agent to another project: changing `project_id` is a plan-time error.
 - n8n silently drops configuration keys it does not know. The provider warns and names them.
-- Tools, skills and integrations added in n8n show as drift, because an update would remove them.
+- Everything added in n8n, such as tools, skills and integrations, shows as drift. n8n keeps a
+  section that an update leaves out, so the provider empties sections that `config` lacks. It
+  warns in the plan, and refuses the update if the agent changed after the plan.
+- A reference that n8n drops without an error (skill, credential, tool, agent) is an error.
 - Archived agents are reported as drift and restored on apply, like workflows **(call)**.
 
 ### `n8n_skill`
 - `name`, `description`, `instructions`, `references`, `scope`, `project_id`,
-  `available_to_assistant`, `available_to_mcp`. Update sends the current `skillHash`.
-- Skills synced from GitHub are read-only in n8n: updating one is a clear error.
+  `available_to_assistant`, `available_to_mcp`. Update sends the `skillHash` that the plan was
+  made from, so an edit made after the plan is a conflict and is not overwritten.
+- Skills synced from GitHub are read-only in n8n. n8n's refusal is passed on with a hint. The
+  provider cannot refuse by itself, because `source` stays `github` after the sync is stopped.
+- n8n refuses to delete a skill in use. Terraform deletes before it updates, so removing a skill
+  from an agent and deleting it in one apply needs `create_before_destroy` on the skill.
 
 ### `n8n_ai_preference`
 - `content`, `scope` (`user`, `project`, `instance`), `project_id`, `user_id`.

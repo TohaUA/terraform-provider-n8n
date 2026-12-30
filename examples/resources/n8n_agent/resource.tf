@@ -19,8 +19,8 @@ resource "n8n_agent" "support" {
   })
 }
 
-# A draft without a model, to be finished in n8n. Custom tools can only be
-# given when the agent is created.
+# A draft without a model, which cannot be published yet. It has a custom tool,
+# which can only be given when the agent is created.
 resource "n8n_agent" "draft" {
   config = jsonencode({
     name         = "Calculator"

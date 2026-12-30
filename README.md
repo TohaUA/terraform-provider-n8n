@@ -22,8 +22,13 @@ This is an independent community project. It is not affiliated with n8n GmbH.
 | `n8n_data_table_row` | Single rows of a data table, for seed data and small lookup tables |
 | `n8n_community_package` | Community packages, in an exact version |
 | `n8n_user` | Users: invites members and chat users |
+| `n8n_agent` | AI agents, including publishing |
+| `n8n_skill` | Skills: instructions and files for agents |
+| `n8n_ai_preference` | Instructions for n8n's AI features, per user, project or instance |
+| `n8n_otel_settings` | OpenTelemetry settings of the instance |
+| `n8n_rate_limit_settings` | Rate limits of the public API |
 
-Agents, skills, settings and data sources are planned.
+Data sources are planned.
 
 Out of scope: features that need a paid licence, such as variables, projects, SSO and source
 control, and anything that n8n offers only through its private API.
