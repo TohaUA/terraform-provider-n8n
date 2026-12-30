@@ -78,3 +78,15 @@ func UnlicensedFeature(err error) (string, bool) {
 func isInProgress(err error) bool {
 	return IsConflict(err) && strings.Contains(err.Error(), "already in progress")
 }
+
+// explainFeatureOff keeps callers from taking a feature that is switched off, or
+// missing in an old n8n, for an object that is gone. n8n answers 404 to both;
+// for a missing object the message names it.
+func explainFeatureOff(err error, feature string) error {
+	var apiErr *APIError
+	if !IsNotFound(err) || !errors.As(err, &apiErr) || !strings.EqualFold(apiErr.Message, "not found") {
+		return err
+	}
+	return fmt.Errorf("%s\n\n%s are not available on this n8n instance. Check that its version supports them "+
+		"and that n8n's AI features are not switched off", err.Error(), feature)
+}
