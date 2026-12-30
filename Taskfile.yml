@@ -1,0 +1,49 @@
+# https://taskfile.dev
+
+version: "3"
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Build the provider into the current folder.
+    cmds:
+      - go build -o terraform-provider-n8n
+
+  lint:
+    desc: Run the linters.
+    cmds:
+      - golangci-lint run --config .github/golangci.yml
+
+  test-unit:
+    desc: Run the tests that need no n8n.
+    cmds:
+      - go test -race ./...
+
+  n8n-up:
+    desc: Start the throwaway n8n (set N8N_VERSION to pick a version).
+    cmds:
+      - docker compose up -d
+
+  n8n-down:
+    desc: Remove the throwaway n8n and everything in it.
+    cmds:
+      - docker compose down -v
+
+  test:
+    desc: Run all tests against the throwaway n8n. Pass go test flags after "--".
+    deps: [n8n-up]
+    cmds:
+      - |
+        set -e
+        vars="$(tests/bootstrap-n8n.sh)"
+        eval "$vars"
+        TF_ACC=1 go test -timeout 20m ./... {{.CLI_ARGS}}
+
+  generate-docs:
+    desc: Generate docs/ from the schemas, templates/ and examples/.
+    cmds:
+      - go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@v0.25.0 generate --provider-name terraform-provider-n8n

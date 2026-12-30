@@ -1,0 +1,73 @@
+package provider
+
+import (
+	"context"
+	"os"
+	"regexp"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
+	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+
+	"github.com/tohaua/terraform-provider-n8n/internal/client"
+)
+
+var testAccFactories = map[string]func() (tfprotov6.ProviderServer, error){
+	"n8n": providerserver.NewProtocol6WithError(New("test")()),
+}
+
+func testAccPreCheck(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"N8N_BASE_URL", "N8N_API_KEY"} {
+		if os.Getenv(name) == "" {
+			t.Fatalf("%s must be set for acceptance tests; run them with `task test`", name)
+		}
+	}
+}
+
+func testAccClient(t *testing.T) *client.Client {
+	t.Helper()
+	testAccPreCheck(t)
+	c, err := client.New(client.Config{BaseURL: os.Getenv("N8N_BASE_URL"), APIKey: os.Getenv("N8N_API_KEY"), UserAgent: "tfacc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// n8n limits tag names to 24 characters.
+func randName() string { return "tfacc-" + acctest.RandString(12) }
+
+func TestProvider_Schema(t *testing.T) {
+	server, err := testAccFactories["n8n"]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := server.GetProviderSchema(context.Background(), &tfprotov6.GetProviderSchemaRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range resp.Diagnostics {
+		t.Errorf("%s: %s", d.Summary, d.Detail)
+	}
+	if _, ok := resp.ResourceSchemas["n8n_tag"]; !ok {
+		t.Error("n8n_tag is not registered")
+	}
+}
+
+func TestAccProvider_missingKey(t *testing.T) {
+	if os.Getenv("TF_ACC") == "" {
+		t.Skip("acceptance test")
+	}
+	testAccPreCheck(t)
+	t.Setenv("N8N_API_KEY", "")
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccFactories,
+		Steps: []resource.TestStep{{
+			Config:      `resource "n8n_tag" "t" { name = "tfacc-never" }`,
+			ExpectError: regexp.MustCompile(`N8N_API_KEY`),
+		}},
+	})
+}

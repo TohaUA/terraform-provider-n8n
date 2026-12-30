@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, unit tests and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          args: --config .github/golangci.yml
+      - run: go test -race ./...
+      - name: Check that docs/ is up to date
+        run: |
+          go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@v0.25.0 generate --provider-name terraform-provider-n8n
+          test -z "$(git status --porcelain docs)" || { git status --short docs; git diff docs; exit 1; }
+
+  acceptance:
+    name: ${{ matrix.tool }} ${{ matrix.version }}, n8n ${{ matrix.n8n }}
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tool: terraform, version: "~1.11.0", n8n: "3.7.6" }
+          - { tool: terraform, version: latest, n8n: "3.7.6" }
+          - { tool: terraform, version: latest, n8n: stable }
+          - { tool: tofu, version: "~1.11.0", n8n: "3.7.6" }
+          - { tool: tofu, version: latest, n8n: stable }
+    env:
+      N8N_VERSION: ${{ matrix.n8n }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: matrix.tool == 'terraform'
+        with:
+          terraform_version: ${{ matrix.version }}
+          terraform_wrapper: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: matrix.tool == 'tofu'
+        with:
+          tofu_version: ${{ matrix.version }}
+          tofu_wrapper: false
+      - run: docker compose up -d
+      - name: Acceptance tests
+        env:
+          TF_ACC: "1"
+          TOOL: ${{ matrix.tool }}
+        run: |
+          vars="$(tests/bootstrap-n8n.sh)"
+          eval "$vars"
+          echo "::add-mask::$N8N_API_KEY"
+          TF_ACC_TERRAFORM_PATH="$(command -v "$TOOL")"
+          export TF_ACC_TERRAFORM_PATH
+          if [ "$TOOL" = tofu ]; then export TF_ACC_PROVIDER_HOST=registry.opentofu.org; fi
+          go test -timeout 15m ./internal/provider
+      - if: failure()
+        run: docker compose logs --tail 200

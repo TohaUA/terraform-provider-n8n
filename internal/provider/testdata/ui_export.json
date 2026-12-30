@@ -1,0 +1,32 @@
+{
+  "name": "Exported from the UI",
+  "nodes": [
+    {
+      "parameters": { "path": "__PATH__", "options": {} },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "id": "7f3f0f0c-0f0a-4a53-9d5b-0f3f9f1f2a01",
+      "name": "Webhook",
+      "webhookId": "2f1b3c1e-6a0f-4a0e-8f55-6a8a1f0f7c11"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "id": "7f3f0f0c-0f0a-4a53-9d5b-0f3f9f1f2a02",
+      "name": "No Operation, do nothing"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": { "main": [[{ "node": "No Operation, do nothing", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "c1f7e6b0-1111-4222-8333-444455556666",
+  "meta": { "templateCredsSetupCompleted": true, "instanceId": "abc" },
+  "id": "AbCdEfGh12345678",
+  "tags": [{ "name": "exported" }]
+}

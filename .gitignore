@@ -1,0 +1,17 @@
+**/.terraform/*
+.terraform.lock.hcl
+/terraform-provider-n8n
+/dist/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.log
+*.env
+*.test
+coverage.out
+dev.tfrc
+.DS_Store
+.vscode
+.idea
+.superpowers/
+.remember/

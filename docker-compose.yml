@@ -1,0 +1,10 @@
+# Throwaway n8n for the acceptance tests. Nothing here is persistent.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.7.6}
+    ports:
+      - "127.0.0.1:5679:5678"
+    environment:
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"

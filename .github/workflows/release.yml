@@ -1,0 +1,97 @@
+# semantic-release picks the version and tags it without access to the GPG key.
+# goreleaser then builds, signs and publishes that tag.
+#
+# Started by hand, so that every release is a decision. Needs the secrets
+# TERRAFORM_GPG_SIGNING_KEY and TERRAFORM_GPG_SIGN_KEY_PW. Without a v0.0.0 tag
+# to count from, semantic-release would name the first release 1.0.0.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  semantic-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    outputs:
+      new_release_published: ${{ steps.release.outputs.new_release_published }}
+      new_release_git_tag: ${{ steps.release.outputs.new_release_git_tag }}
+      new_release_notes: ${{ steps.release.outputs.new_release_notes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      - name: Release
+        id: release
+        uses: cycjimmy/semantic-release-action@b12c8f6015dc215fe37bc154d4ad456dd3833c90 # v6.0.0
+        with:
+          semantic_version: "25.0.9"
+          extra_plugins: |
+            "@semantic-release/changelog@6.0.3"
+            "@semantic-release/commit-analyzer@13.0.1"
+            "@semantic-release/exec@7.1.0"
+            "@semantic-release/git@10.0.1"
+            "@semantic-release/release-notes-generator@14.1.1"
+            "conventional-changelog-conventionalcommits@9.3.1"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  goreleaser:
+    needs: semantic-release
+    if: needs.semantic-release.outputs.new_release_published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ needs.semantic-release.outputs.new_release_git_tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      - name: Import GPG key
+        id: import_gpg
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
+        with:
+          gpg_private_key: ${{ secrets.TERRAFORM_GPG_SIGNING_KEY }}
+          passphrase: ${{ secrets.TERRAFORM_GPG_SIGN_KEY_PW }}
+
+      - name: Save release notes
+        run: printf '%s\n' "$RELEASE_NOTES" > "$RUNNER_TEMP/release-notes.md"
+        env:
+          RELEASE_NOTES: ${{ needs.semantic-release.outputs.new_release_notes }}
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        with:
+          version: "v2.20.3"
+          args: release --clean --config .github/goreleaser.yml --release-notes "${{ runner.temp }}/release-notes.md"
+        env:
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
