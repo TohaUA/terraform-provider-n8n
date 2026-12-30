@@ -119,7 +119,11 @@ func (p *n8nProvider) Resources(context.Context) []func() resource.Resource {
 }
 
 func (p *n8nProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return nil
+	var out []func() datasource.DataSource
+	for _, d := range allDataSources() {
+		out = append(out, func() datasource.DataSource { return &dataSource{definition: d} })
+	}
+	return out
 }
 
 // configureClient returns nil while the provider is not configured yet, which

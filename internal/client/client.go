@@ -28,7 +28,7 @@ const (
 	defaultInProgressLimit = 5 * time.Minute
 	// inProgressDelay is the backoff step used while waiting for that, 2 s by default.
 	inProgressDelay = 2
-	pageSize        = "250"
+	pageSize        = 250
 )
 
 type Config struct {
@@ -232,11 +232,19 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 func listAll[T any](ctx context.Context, c *Client, path string, query url.Values) ([]T, error) {
+	return listUpTo[T](ctx, c, path, query, 0)
+}
+
+// listUpTo stops after limit objects. A limit of 0 means all of them.
+func listUpTo[T any](ctx context.Context, c *Client, path string, query url.Values, limit int) ([]T, error) {
 	q := url.Values{}
 	for k, v := range query {
 		q[k] = v
 	}
-	q.Set("limit", pageSize)
+	q.Set("limit", strconv.Itoa(pageSize))
+	if limit > 0 && limit < pageSize {
+		q.Set("limit", strconv.Itoa(limit))
+	}
 	var all []T
 	for {
 		var page struct {
@@ -247,6 +255,9 @@ func listAll[T any](ctx context.Context, c *Client, path string, query url.Value
 			return nil, err
 		}
 		all = append(all, page.Data...)
+		if limit > 0 && len(all) >= limit {
+			return all[:limit], nil
+		}
 		if page.NextCursor == "" {
 			return all, nil
 		}
