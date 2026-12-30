@@ -186,6 +186,10 @@ ID from another resource's `project_id`. Changing it:
 - The update endpoint changes only `config`. `tools` and `available_in_mcp` can be set only on
   create; changing them is a plan-time error that suggests `-replace`.
 - Update reads the current config hash and sends it. A conflict is an error, not an overwrite.
+- n8n cannot move an agent to another project: changing `project_id` is a plan-time error.
+- n8n silently drops configuration keys it does not know. The provider warns and names them.
+- Tools, skills and integrations added in n8n show as drift, because an update would remove them.
+- Archived agents are reported as drift and restored on apply, like workflows **(call)**.
 
 ### `n8n_skill`
 - `name`, `description`, `instructions`, `references`, `scope`, `project_id`,
@@ -199,9 +203,9 @@ ID from another resource's `project_id`. Changing it:
 - One per instance. Create adopts and updates the existing settings.
 - Destroy only removes the resource from state and leaves settings unchanged, with a warning **(call)**.
 - Fields set by environment variables return 409, surfaced as an explanation.
-- `exporterHeaders` may hold tokens: `exporter_headers_wo` plus a version. Unlike credentials, the
-  API returns them and needs them on every update. When the version is unchanged, the provider
-  reads the current value and sends it back without storing it.
+- `exporterHeaders` may hold tokens: `exporter_headers_wo` plus a version. n8n returns the header
+  names with masked values, and keeps the stored value of a header that is sent back masked. When
+  the version is unchanged, the provider sends the masked headers back.
 
 ### `n8n_custom_field`
 - Absent from 3.7.6 and present in 3.8.0 source. Added last, tested against 3.8. On older
