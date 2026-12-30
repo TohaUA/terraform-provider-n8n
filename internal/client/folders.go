@@ -2,11 +2,9 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 )
 
 // PersonalProject is n8n's alias for the personal project of the key's owner.
@@ -62,31 +60,15 @@ func (c *Client) DeleteFolder(ctx context.Context, projectID, id string) error {
 
 // FolderProjectID resolves the real project ID behind PersonalProject.
 func (c *Client) FolderProjectID(ctx context.Context, projectID string, f *Folder) (string, error) {
-	filter, err := json.Marshal(map[string]string{"name": f.Name})
+	folders, err := c.ListFolders(ctx, projectID, f.Name)
 	if err != nil {
 		return "", err
 	}
-	const take = 100
-	for skip := 0; ; skip += take {
-		var page struct {
-			Data []struct {
-				ID          string `json:"id"`
-				HomeProject struct {
-					ID string `json:"id"`
-				} `json:"homeProject"`
-			} `json:"data"`
-		}
-		q := url.Values{"filter": {string(filter)}, "take": {strconv.Itoa(take)}, "skip": {strconv.Itoa(skip)}}
-		if err := c.do(ctx, request{method: http.MethodGet, path: folderPath(projectID, ""), query: q, out: &page}); err != nil {
-			return "", err
-		}
-		for _, i := range page.Data {
-			if i.ID == f.ID && i.HomeProject.ID != "" {
-				return i.HomeProject.ID, nil
-			}
-		}
-		if len(page.Data) < take {
-			return "", fmt.Errorf("n8n does not report which project owns folder %s", f.ID)
+	for _, i := range folders {
+		project, _ := i["homeProject"].(map[string]any)
+		if id, _ := project["id"].(string); i["id"] == f.ID && id != "" {
+			return id, nil
 		}
 	}
+	return "", fmt.Errorf("n8n does not report which project owns folder %s", f.ID)
 }

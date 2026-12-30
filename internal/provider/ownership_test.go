@@ -28,7 +28,11 @@ func fakeServer(t *testing.T, answers map[string]string) (*client.Client, func()
 		b, _ := io.ReadAll(r.Body)
 		call := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1")
 		mu.Lock()
-		calls = append(calls, call+" "+string(b))
+		line := call
+		if r.URL.RawQuery != "" {
+			line += "?" + r.URL.RawQuery
+		}
+		calls = append(calls, line+" "+string(b))
 		mu.Unlock()
 		body, ok := answers[call]
 		if !ok {

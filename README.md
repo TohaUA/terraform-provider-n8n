@@ -28,7 +28,21 @@ This is an independent community project. It is not affiliated with n8n GmbH.
 | `n8n_otel_settings` | OpenTelemetry settings of the instance |
 | `n8n_rate_limit_settings` | Rate limits of the public API |
 
-Data sources are planned.
+## Data sources
+
+One object, by ID or name, and the list of all: `n8n_workflow(s)`, `n8n_credential(s)`,
+`n8n_tag(s)`, `n8n_user(s)`, `n8n_folder(s)`, `n8n_data_table(s)`, `n8n_agent(s)` and
+`n8n_skill(s)`.
+
+| Data source | Reads |
+| --- | --- |
+| `n8n_data_table_rows` | Rows of a data table |
+| `n8n_executions` | Executions, without the data of the runs |
+| `n8n_credential_schema` | Fields of a credential type |
+| `n8n_community_packages` | Installed community packages |
+| `n8n_roles` | Roles and their permissions |
+| `n8n_insights_summary` | Summary of production executions |
+| `n8n_security_audit` | Report of n8n's security audit |
 
 Out of scope: features that need a paid licence, such as variables, projects, SSO and source
 control, and anything that n8n offers only through its private API.
