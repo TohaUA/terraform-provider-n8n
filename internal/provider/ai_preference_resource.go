@@ -68,6 +68,7 @@ func (r *aiPreferenceResource) Schema(_ context.Context, _ resource.SchemaReques
 			"project_id": schema.StringAttribute{
 				Optional: true,
 				MarkdownDescription: "Project that the preference belongs to. Required for the scope `project`. " +
+					"`project_id` of another resource, such as `n8n_workflow`, gives the ID. " +
 					"Changing it moves the preference.",
 				Validators: projectIDValidators(),
 			},

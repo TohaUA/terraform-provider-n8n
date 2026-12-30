@@ -16,5 +16,5 @@ resource "n8n_skill" "invoices" {
   description  = "How to read and check an invoice."
   instructions = "Compare the total with the sum of the lines. Report every difference."
   scope        = "project"
-  project_id   = "DrDt4CjHgZjPe1v6"
+  project_id   = n8n_workflow.invoices.project_id
 }

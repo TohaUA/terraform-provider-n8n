@@ -12,5 +12,5 @@ resource "n8n_ai_preference" "mine" {
 resource "n8n_ai_preference" "finance" {
   content    = "Round amounts to two decimal places."
   scope      = "project"
-  project_id = "DrDt4CjHgZjPe1v6"
+  project_id = n8n_workflow.invoices.project_id
 }

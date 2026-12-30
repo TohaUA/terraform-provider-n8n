@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"github.com/tohaua/terraform-provider-n8n/internal/client"
 	"github.com/tohaua/terraform-provider-n8n/internal/jsonsubset"
 )
 
@@ -72,6 +74,42 @@ func customToolIDs(config map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// unattachedTools names custom tools in n8n that no configuration refers to and
+// that the plan did not show.
+func unattachedTools(current *client.Agent, stateTools, planTools types.String) []string {
+	used := customToolIDs(current.Config)
+	shown := map[string]any{}
+	if !planTools.IsNull() {
+		if v, err := decodeObject(stateTools.ValueString()); err == nil {
+			shown = v
+		}
+	}
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(current.Tools)) {
+		if _, ok := shown[id]; !ok && !slices.Contains(used, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func pinnedSkillIDs(config map[string]any) []string {
+	var out []string
+	skills, _ := config["skills"].([]any)
+	for _, s := range skills {
+		skill, _ := s.(map[string]any)
+		id, _ := skill["id"].(string)
+		if version, _ := skill["versionId"].(string); version != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func sameSection(a, b any) bool {
+	return isBlankJSON(a) && isBlankJSON(b) || sameRemote(a, b)
 }
 
 func isBlankJSON(v any) bool {
@@ -214,16 +252,28 @@ func notKept(configured, remote any, at string) (dropped, lost []string) {
 	return dropped, lost
 }
 
+// requiredKeys stands for a configuration that is not known yet.
+var requiredKeys = map[string]any{"name": nil, "model": nil, "instructions": nil}
+
 // unlistedKeys names the sections of config that updated lacks and an update
 // therefore empties.
 func unlistedKeys(config, updated map[string]any) []string {
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(config)) {
+		// n8n adds these itself for the web search of some models.
+		if k == "providerTools" && hasWebSearch(updated) {
+			continue
+		}
 		if _, ok := updated[k]; !ok && k != personalisation && !isBlankJSON(config[k]) {
 			out = append(out, k)
 		}
 	}
 	return out
+}
+
+func hasWebSearch(config map[string]any) bool {
+	section, _ := config["config"].(map[string]any)
+	return !isBlankJSON(section["webSearch"])
 }
 
 // changedTools names tools that n8n would have to add or change. Removing one is

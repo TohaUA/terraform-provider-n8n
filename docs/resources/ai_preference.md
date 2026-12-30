@@ -30,7 +30,7 @@ resource "n8n_ai_preference" "mine" {
 resource "n8n_ai_preference" "finance" {
   content    = "Round amounts to two decimal places."
   scope      = "project"
-  project_id = "DrDt4CjHgZjPe1v6"
+  project_id = n8n_workflow.invoices.project_id
 }
 ```
 
@@ -44,7 +44,7 @@ resource "n8n_ai_preference" "finance" {
 
 ### Optional
 
-- `project_id` (String) Project that the preference belongs to. Required for the scope `project`. Changing it moves the preference.
+- `project_id` (String) Project that the preference belongs to. Required for the scope `project`. `project_id` of another resource, such as `n8n_workflow`, gives the ID. Changing it moves the preference.
 - `user_id` (String) User that a preference with the scope `user` belongs to. Defaults to the owner of the API key for a new preference, and to the current user for an existing one. Required to move a preference to the scope `user`.
 
 ### Read-Only

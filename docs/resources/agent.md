@@ -70,8 +70,8 @@ resource "n8n_agent" "draft" {
 
 - `available_in_mcp` (Boolean) Whether MCP clients can use the agent. n8n accepts this only when it creates the agent; change it in n8n later. n8n's default is `false`.
 - `project_id` (String) Project that owns the agent. Defaults to the personal project of the API key's owner. n8n cannot move an agent to another project.
-- `published` (Boolean) Whether the agent is live. Needs a `model` and a `credential` in `config`. Changes to a published agent go live on apply. Defaults to `false`.
-- `tools` (String) Source text of custom tools as a JSON object: tool ID to an object with `code` and `descriptor`. Every tool must also be in `config`, as `{ type = "custom", id = "..." }` in its `tools`. n8n accepts custom tools only when it creates the agent: they can be removed later, but not added or changed. When omitted, they are left alone.
+- `published` (Boolean) Whether the agent is live. Needs a `model` and a `credential` in `config`. Changes to a published agent go live on apply. n8n keeps a copy of each skill in the published agent: after a skill changed, the next plan shows `published` as a change, and applying it makes the new skill live. Defaults to `false`.
+- `tools` (String) Source text of custom tools as a JSON object: tool ID to an object with `code` and `descriptor`. Every tool must also be in `config`, as `{ type = "custom", id = "..." }` in its `tools`. n8n accepts custom tools only when it creates the agent: they can be removed later, but not added or changed. When omitted, they are left alone, unless an entry is removed from `tools` in `config`: n8n then deletes that tool.
 
 ### Read-Only
 

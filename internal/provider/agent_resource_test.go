@@ -440,6 +440,20 @@ func TestAccAgent_withSkillAndCredential(t *testing.T) {
 			}),
 		)(s)
 	}
+	liveSkillIs := func(want string) resource.TestCheckFunc {
+		return withAgent(t, func(ctx context.Context, c *client.Client, a *client.Agent) error {
+			v, err := c.GetAgentVersion(ctx, a.ID, a.ActiveVersionID)
+			if err != nil {
+				return err
+			}
+			for _, s := range v.Skills {
+				if s.Instructions == want {
+					return nil
+				}
+			}
+			return fmt.Errorf("the live agent has the skills %+v, want the instructions %q", v.Skills, want)
+		})
+	}
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
@@ -447,8 +461,10 @@ func TestAccAgent_withSkillAndCredential(t *testing.T) {
 		Steps: []resource.TestStep{
 			{Config: config("one"), Check: uses},
 			{Config: config("one"), ConfigPlanChecks: emptyPlan()},
-			// The agent refers to the skill only by ID, so it does not change.
-			{Config: config("two"), Check: uses},
+			// A published agent keeps a copy of the skill. Terraform sees that the
+			// copy is old only after it changed the skill.
+			{Config: config("two"), Check: uses, ExpectNonEmptyPlan: true},
+			{Config: config("two"), Check: resource.ComposeTestCheckFunc(uses, liveSkillIs("two"))},
 			{Config: config("two"), ConfigPlanChecks: emptyPlan()},
 		},
 	})
@@ -568,6 +584,74 @@ func TestAccAgent_createOnlyChanges(t *testing.T) {
 		step(config("return 1", "available_in_mcp = true"), `MCP\s+access\s+cannot\s+be\s+changed`),
 		step(config("return 1", `project_id = "elsewhere"`), `project\s+cannot\s+be\s+changed`),
 		resource.TestStep{Config: config("return 1", "available_in_mcp = false"), ConfigPlanChecks: emptyPlan()},
+	)
+}
+
+// The errors name terraform taint as the way out, so it has to work.
+func TestAccAgent_taintAllowsCreateOnlyChanges(t *testing.T) {
+	name := randName()
+	config := func(code string) string { return agentConfig(name, toolReferences("one"), customTools("one:"+code)) }
+	var before, after string
+	agentTest(t,
+		resource.TestStep{Config: config("return 1"), Check: rememberAgent(t, &before)},
+		resource.TestStep{Config: config("return 2"), PlanOnly: true, ExpectError: regexp.MustCompile(`terraform\s+taint`)},
+		resource.TestStep{Taint: []string{agent}, Config: config("return 2"), Check: resource.ComposeTestCheckFunc(
+			rememberAgent(t, &after),
+			func(*terraform.State) error {
+				if before == after {
+					return errors.New("the agent was not created anew")
+				}
+				return nil
+			},
+		)},
+		resource.TestStep{Config: config("return 2"), ConfigPlanChecks: emptyPlan()},
+		// The same error stops a destroy, but not the removal of the resource.
+		resource.TestStep{Config: config("return 3"), Destroy: true, ExpectError: regexp.MustCompile(`remove\s+it\s+from\s+the\s+configuration`)},
+		resource.TestStep{Config: "# empty", Check: func(*terraform.State) error {
+			if _, err := testAccClient(t).GetAgent(context.Background(), after); !client.IsNotFound(err) {
+				return errors.New("the agent still exists")
+			}
+			return nil
+		}},
+	)
+}
+
+// n8n's agent builder stores a tool before it adds it to the configuration, and
+// n8n deletes such a tool as soon as an update sends the list of tools.
+func TestAccAgent_unattachedToolSurvives(t *testing.T) {
+	if os.Getenv("TF_ACC") == "" {
+		t.Skip("acceptance test")
+	}
+	name, c := randName(), testAccClient(t)
+	a, err := c.CreateAgent(context.Background(), client.AgentCreate{
+		Name:   name,
+		Config: map[string]any{"name": name, "model": "", "instructions": "hi"},
+		Tools:  map[string]any{"new_tool": map[string]any{"code": "return 1", "descriptor": map[string]any{"name": "new_tool", "description": "d"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := c.DeleteAgent(context.Background(), a.ID); err != nil && !client.IsNotFound(err) {
+			t.Error(err)
+		}
+	})
+	config := func(instructions, tools string) string {
+		return fmt.Sprintf("import {\n  to = n8n_agent.a\n  id = %q\n}\n", a.ID) +
+			agentConfig(name, fmt.Sprintf("model = \"\"\ninstructions = %q\ntools = [%s]", instructions, tools), "")
+	}
+	kept := withAgent(t, func(_ context.Context, _ *client.Client, a *client.Agent) error {
+		if a.Tools["new_tool"] == nil {
+			return errors.New("the tool is gone")
+		}
+		return nil
+	})
+	const workflowTool = `{ type = "workflow", workflow = "tfacc-none" }`
+	agentTest(t,
+		resource.TestStep{Config: config("hi", ""), Check: kept},
+		resource.TestStep{Config: config("two", ""), Check: kept},
+		resource.TestStep{Config: config("two", workflowTool), ExpectError: regexp.MustCompile(`(?s)would\s+be\s+deleted.*"new_tool"`)},
+		resource.TestStep{Config: config("two", ""), Check: kept, ConfigPlanChecks: emptyPlan()},
 	)
 }
 
@@ -725,5 +809,101 @@ func TestAgent_isCreatedInTheConfiguredProject(t *testing.T) {
 	r.Create(context.Background(), fwresource.CreateRequest{Plan: plan}, &resp)
 	if !strings.Contains(calls(), `"projectId":"P"`) {
 		t.Errorf("the project is not in the request: %s\n%v", calls(), resp.Diagnostics)
+	}
+}
+
+// readAgent refreshes a state against a fake n8n that has this agent.
+func readAgent(t *testing.T, remote string, prior agentModel, private agentCopy) fwresource.ReadResponse {
+	t.Helper()
+	ctx := context.Background()
+	c, _ := fakeServer(t, map[string]string{"GET /agents/A": remote})
+	r := &agentResource{client: c}
+	prior.ID = types.StringValue("A")
+	req := fwresource.ReadRequest{State: tfsdk.State(configOnly(t, r, prior))}
+	newPrivate(&req.Private)
+	if private.Config != nil {
+		if diags := saveAgentCopy(ctx, req.Private, private); diags.HasError() {
+			t.Fatal(diags)
+		}
+	}
+	resp := fwresource.ReadResponse{State: req.State, Private: req.Private}
+	r.Read(ctx, req, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+	return resp
+}
+
+func planAfterRead(t *testing.T, read fwresource.ReadResponse, config types.String) string {
+	t.Helper()
+	r := &agentResource{}
+	req := fwresource.ModifyPlanRequest{State: read.State, Private: read.Private}
+	req.Plan = tfsdk.Plan(configOnly(t, r, agentModel{Config: config, ProjectID: types.StringValue("P"), AvailableInMCP: types.BoolValue(false)}))
+	resp := fwresource.ModifyPlanResponse{Plan: req.Plan}
+	r.ModifyPlan(context.Background(), req, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+	return warnings(resp.Diagnostics)
+}
+
+func TestAgent_warnsAfterReadingAdditions(t *testing.T) {
+	const config = `{"name":"a","model":"","instructions":"hi"}`
+	const remote = `{"id":"A","name":"a","projectId":"P","config":{"name":"a","model":"","instructions":"hi","mcpServers":[{"name":"m"}]}}`
+	for name, prior := range map[string]agentModel{
+		"added in n8n": {Config: types.StringValue(config)},
+		"imported":     {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var private agentCopy
+			if !prior.Config.IsNull() {
+				private.Config = mustObject(t, config)
+			}
+			read := readAgent(t, remote, prior, private)
+			if got := planAfterRead(t, read, types.StringValue(config)); !strings.Contains(got, `"mcpServers"`) {
+				t.Errorf("known config: warnings = %q", got)
+			}
+			// The configuration refers to something that the same apply creates.
+			if got := planAfterRead(t, read, types.StringUnknown()); !strings.Contains(got, `"mcpServers"`) {
+				t.Errorf("unknown config: warnings = %q", got)
+			}
+		})
+	}
+}
+
+// n8n adds providerTools itself when web search is on, so nothing is lost.
+func TestAgent_noWarningAboutDerivedTools(t *testing.T) {
+	const config = `{"name":"a","model":"openai/x","instructions":"hi","config":{"webSearch":{"enabled":true}}}`
+	const remote = `{"id":"A","name":"a","projectId":"P","config":{"name":"a","model":"openai/x","instructions":"hi",` +
+		`"config":{"webSearch":{"enabled":true}},"providerTools":{"openai.web_search":{}}}}`
+	read := readAgent(t, remote, agentModel{}, agentCopy{})
+	if got := planAfterRead(t, read, types.StringValue(config)); got != "" {
+		t.Errorf("warnings = %q, want none", got)
+	}
+	if got := planAfterRead(t, read, types.StringValue(`{"name":"a","model":"openai/x","instructions":"hi"}`)); !strings.Contains(got, "providerTools") {
+		t.Errorf("without web search: warnings = %q", got)
+	}
+}
+
+func TestAgent_readShowsChangedToolsAndMCPAccess(t *testing.T) {
+	const config = `{"name":"a","model":"","instructions":"hi","tools":[{"type":"custom","id":"t"}]}`
+	const tools = `{"t":{"code":"return 1","descriptor":{"name":"t"}}}`
+	prior := agentModel{Config: types.StringValue(config), Tools: types.StringValue(tools), AvailableInMCP: types.BoolValue(false)}
+	for name, tc := range map[string]struct {
+		code string
+		mcp  bool
+	}{"unchanged": {"return 1", false}, "changed": {"return 2", true}} {
+		t.Run(name, func(t *testing.T) {
+			remoteTools := strings.Replace(tools, "return 1", tc.code, 1)
+			read := readAgent(t, fmt.Sprintf(`{"id":"A","name":"a","projectId":"P","availableInMCP":%t,"config":%s,"tools":%s}`, tc.mcp, config, remoteTools),
+				prior, agentCopy{Config: mustObject(t, config)})
+			var got agentModel
+			if diags := read.State.Get(context.Background(), &got); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if !sameJSON(got.Tools.ValueString(), remoteTools) || got.AvailableInMCP.ValueBool() != tc.mcp {
+				t.Errorf("tools = %s, available_in_mcp = %v", got.Tools.ValueString(), got.AvailableInMCP)
+			}
+		})
 	}
 }

@@ -59,6 +59,25 @@ func (c *Client) UpdateAgent(ctx context.Context, id string, config map[string]a
 	return &out, err
 }
 
+// AgentVersion holds the skills as they were when it was published.
+type AgentVersion struct {
+	Config map[string]any        `json:"config"`
+	Skills map[string]AgentSkill `json:"skills"`
+}
+
+type AgentSkill struct {
+	Name         string           `json:"name"`
+	Description  string           `json:"description"`
+	Instructions string           `json:"instructions"`
+	References   []SkillReference `json:"references"`
+}
+
+func (c *Client) GetAgentVersion(ctx context.Context, id, versionID string) (*AgentVersion, error) {
+	var out AgentVersion
+	err := c.do(ctx, request{method: http.MethodGet, path: agentPath(id, "/versions/"+url.PathEscape(versionID)), out: &out})
+	return &out, err
+}
+
 func (c *Client) PublishAgent(ctx context.Context, id string) error {
 	return c.do(ctx, request{method: http.MethodPost, path: agentPath(id, "/publish"), in: struct{}{}})
 }

@@ -104,7 +104,8 @@ the key owner's personal project. Free instances cannot list projects, so docs s
 ID from another resource's `project_id`. Changing it:
 - workflows and credentials: moved in place with their `transfer` endpoints;
 - data tables, folders and agents: no transfer endpoint, so a plan-time error. Never an
-  automatic replacement, because that would delete data. `-replace` stays available.
+  automatic replacement, because that would delete data. For an agent,
+  `terraform taint` replaces it on purpose; `-replace` runs into the same error.
 
 ### `n8n_workflow`
 - `name`, `description`, `tag_ids` (set), `published` (bool, default false), `project_id`
@@ -184,7 +185,7 @@ ID from another resource's `project_id`. Changing it:
 - `config` (JSON, same comparison as workflows), `tools` (JSON), `available_in_mcp`,
   `project_id`, `published`. `name` is computed from `config.name`, which is what n8n uses.
 - The update endpoint changes only `config`. `tools` and `available_in_mcp` can be set only on
-  create; changing them is a plan-time error that suggests `-replace`.
+  create; changing them is a plan-time error that suggests `terraform taint`.
 - Update reads the current config hash and sends it. A conflict is an error, not an overwrite.
 - n8n cannot move an agent to another project: changing `project_id` is a plan-time error.
 - n8n silently drops configuration keys it does not know. The provider warns and names them.

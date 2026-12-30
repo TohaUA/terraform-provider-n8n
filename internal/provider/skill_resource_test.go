@@ -309,12 +309,23 @@ func TestAccSkill_usedByAgent(t *testing.T) {
 		}
 		agentID = ""
 	}
-	t.Cleanup(deleteAgent)
+	var skillID string
+	// The destroy after a failed step is refused while the agent exists.
+	t.Cleanup(func() {
+		deleteAgent()
+		if skillID == "" {
+			return
+		}
+		if err := testAccClient(t).DeleteSkill(context.Background(), skillID); err != nil && !client.IsNotFound(err) {
+			t.Error(err)
+		}
+	})
 	cfg := skillConfig(randName(), `"x"`, instanceWide)
 	skillTest(t,
 		resource.TestStep{
 			Config: cfg,
 			Check: withSkill(t, func(ctx context.Context, c *client.Client, s *client.Skill) error {
+				skillID = s.ID
 				created, err := c.CreateAgent(ctx, client.AgentCreate{Name: agent, Config: map[string]any{
 					"name": agent, "model": "", "instructions": "x", "skills": []any{map[string]any{"type": "skill", "id": s.ID}},
 				}})

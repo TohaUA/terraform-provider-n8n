@@ -181,9 +181,7 @@ func (r *otelSettingsResource) ModifyPlan(ctx context.Context, req resource.Modi
 		}
 	}
 	if config.ExporterHeadersWO.IsUnknown() {
-		if state != nil && !plan.ExporterHeadersWOVersion.Equal(state.ExporterHeadersWOVersion) {
-			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, namesPath, types.SetUnknown(types.StringType))...)
-		}
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, namesPath, types.SetUnknown(types.StringType))...)
 	} else {
 		headers, ok := configuredHeaders(config, &resp.Diagnostics)
 		if !ok {
@@ -212,7 +210,9 @@ func (r *otelSettingsResource) warnReplacedHeaders(ctx context.Context, state *o
 		names = namesOf(currentHeaders(current))
 	}
 	if len(names) > 0 {
-		diags.AddAttributeWarning(path.Root("exporter_headers_wo"), "Stored OpenTelemetry headers will be replaced",
+		// Terraform prints the line of the attribute that a diagnostic points to,
+		// so none may point to the headers.
+		diags.AddAttributeWarning(path.Root("exporter_headers_wo_version"), "Stored OpenTelemetry headers will be replaced",
 			"n8n has these headers: "+strings.Join(names, ", ")+". exporter_headers_wo replaces all of them, and n8n cannot show the old values. "+
 				"To keep them, import the settings and leave out exporter_headers_wo_version, or leave out both attributes.")
 	}
@@ -221,7 +221,7 @@ func (r *otelSettingsResource) warnReplacedHeaders(ctx context.Context, state *o
 func configuredHeaders(config otelModel, diags *diag.Diagnostics) ([]header, bool) {
 	headers, err := parseHeaders(config.ExporterHeadersWO.ValueString())
 	if err != nil {
-		diags.AddAttributeError(path.Root("exporter_headers_wo"), "Invalid headers", err.Error())
+		diags.AddError("Invalid exporter_headers_wo", err.Error())
 	}
 	return headers, err == nil
 }

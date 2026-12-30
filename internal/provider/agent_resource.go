@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -67,7 +68,8 @@ func (r *agentResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Optional: true,
 				MarkdownDescription: "Source text of custom tools as a JSON object: tool ID to an object with `code` and `descriptor`. " +
 					"Every tool must also be in `config`, as `{ type = \"custom\", id = \"...\" }` in its `tools`. n8n accepts custom tools only " +
-					"when it creates the agent: they can be removed later, but not added or changed. When omitted, they are left alone.",
+					"when it creates the agent: they can be removed later, but not added or changed. When omitted, they are left alone, " +
+					"unless an entry is removed from `tools` in `config`: n8n then deletes that tool.",
 				Validators:    []validator.String{jsonValidator{"tool map", decodeTools}},
 				PlanModifiers: []planmodifier.String{ignoreFormatting{same: sameJSON}},
 			},
@@ -83,7 +85,8 @@ func (r *agentResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
 				MarkdownDescription: "Whether the agent is live. Needs a `model` and a `credential` in `config`. " +
-					"Changes to a published agent go live on apply. Defaults to `false`.",
+					"Changes to a published agent go live on apply. n8n keeps a copy of each skill in the published agent: after a skill " +
+					"changed, the next plan shows `published` as a change, and applying it makes the new skill live. Defaults to `false`.",
 			},
 			"archived": schema.BoolAttribute{
 				Computed:            true,
@@ -174,10 +177,21 @@ func (r *agentResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 		return
 	}
 	checkCreateOnly(state, plan, &resp.Diagnostics)
-	if plan.Config.IsUnknown() || err != nil || !saved.Found {
+	if !saved.Found {
 		return
 	}
-	old, err := decodeObject(state.Config.ValueString())
+	old, errOld := decodeObject(state.Config.ValueString())
+	if errOld != nil {
+		return
+	}
+	if plan.Config.IsUnknown() {
+		if names := unlistedKeys(old, requiredKeys); len(names) > 0 {
+			resp.Diagnostics.AddAttributeWarning(path.Root("config"), "Parts of the agent may be removed",
+				fmt.Sprintf("The agent in n8n has these, and Terraform did not write its current configuration: %s. The new config is not known "+
+					"until apply, so this plan cannot show which of them are missing there. Applying it removes those that are.", quoteAll(names)))
+		}
+		return
+	}
 	if err != nil {
 		return
 	}
@@ -191,7 +205,9 @@ func (r *agentResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 // checkCreateOnly reports changes that the API has no call for. Unknown values
 // are checked again during apply.
 func checkCreateOnly(state, plan agentModel, diags *diag.Diagnostics) {
-	const replace = " To delete the agent and create it anew, with everything that belongs to it, use -replace."
+	// -replace would stop at the same error, because Terraform plans the change first.
+	const replace = " To delete the agent and create it anew, with everything that belongs to it, run \"terraform taint\" " +
+		"(or \"tofu taint\") with the address of this resource, then apply. To only delete it, remove it from the configuration."
 	if !plan.ProjectID.IsUnknown() && !plan.ProjectID.Equal(state.ProjectID) {
 		diags.AddAttributeError(path.Root("project_id"), "The agent's project cannot be changed",
 			fmt.Sprintf("n8n cannot move an agent from project %s to %s.", state.ProjectID.ValueString(), plan.ProjectID.ValueString())+replace)
@@ -364,10 +380,55 @@ func (r *agentResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	state.Config = types.StringValue(config)
 	state.Name = types.StringValue(a.Name)
 	state.AvailableInMCP = types.BoolValue(a.AvailableInMCP)
-	state.Published = types.BoolValue(publishedVersion(state.Published, a.VersionID, a.ActiveVersionID))
+	published := publishedVersion(state.Published, a.VersionID, a.ActiveVersionID)
+	if published && state.Published.ValueBool() {
+		current, err := r.liveSkillsAreCurrent(ctx, a)
+		if err != nil {
+			addAPIError(&resp.Diagnostics, "comparing the skills of the published agent", err)
+			return
+		}
+		published = current
+	}
+	state.Published = types.BoolValue(published)
 	state.Archived = types.BoolValue(a.IsArchived)
 	state.ProjectID = types.StringValue(a.ProjectID)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+}
+
+// liveSkillsAreCurrent compares the copies of the skills in the published
+// version with the skills themselves. n8n renews the copies only on publishing.
+func (r *agentResource) liveSkillsAreCurrent(ctx context.Context, a *client.Agent) (bool, error) {
+	if isBlankJSON(a.Config["skills"]) {
+		return true, nil
+	}
+	live, err := r.client.GetAgentVersion(ctx, a.ID, a.ActiveVersionID)
+	if err != nil {
+		return false, err
+	}
+	pinned := pinnedSkillIDs(live.Config)
+	for id, used := range live.Skills {
+		if slices.Contains(pinned, id) {
+			continue
+		}
+		s, err := r.client.GetSkill(ctx, id)
+		// A key without access to skills can still manage agents.
+		if client.IsForbidden(err) || client.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if s.Name != used.Name || s.Description != used.Description || s.Instructions != used.Instructions ||
+			!sameReferences(s.References, used.References) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func sameReferences(a, b []client.SkillReference) bool {
+	byPath := func(x, y client.SkillReference) int { return strings.Compare(x.Path, y.Path) }
+	return slices.Equal(slices.SortedFunc(slices.Values(a), byPath), slices.SortedFunc(slices.Values(b), byPath))
 }
 
 func reconcileTools(prior string, remote map[string]any) (string, error) {
@@ -422,13 +483,25 @@ func (r *agentResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		addAgentConflict(&resp.Diagnostics)
 		return
 	}
+	body := updateConfig(config, current.Config)
+	if names := unattachedTools(current, state.Tools, plan.Tools); len(names) > 0 {
+		old, err := decodeObject(state.Config.ValueString())
+		if err != nil || !sameSection(old["tools"], config["tools"]) {
+			resp.Diagnostics.AddAttributeError(path.Root("config"), "Custom tools would be deleted",
+				fmt.Sprintf("The agent in n8n has custom tools that its configuration does not use: %s. n8n deletes them when the list of "+
+					"tools changes, so nothing was changed. Add them to the agent in n8n and to config, or delete them in n8n.", quoteAll(names)))
+			return
+		}
+		// n8n deletes them only if the list is sent.
+		delete(body, "tools")
+	}
 	if current.IsArchived {
 		if err := r.client.UnarchiveAgent(ctx, id); err != nil {
 			addAPIError(&resp.Diagnostics, "restoring the archived agent", err)
 			return
 		}
 	}
-	a, err := r.client.UpdateAgent(ctx, id, updateConfig(config, current.Config), current.ConfigHash)
+	a, err := r.client.UpdateAgent(ctx, id, body, current.ConfigHash)
 	if client.IsConflict(err) {
 		addAgentConflict(&resp.Diagnostics)
 		return
@@ -445,8 +518,9 @@ func (r *agentResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	plan.AvailableInMCP = types.BoolValue(a.AvailableInMCP)
 	resp.Diagnostics.Append(saveAgentCopy(ctx, resp.Private, agentCopy{Config: a.Config})...)
 	switch {
-	case plan.Published.ValueBool() && (a.ActiveVersionID == "" || a.ActiveVersionID != a.VersionID):
-		// On failure everything else is applied. Read finds out what is live.
+	case plan.Published.ValueBool():
+		// Without a change n8n does nothing, but it notices changed skills, which
+		// the version IDs do not show. On failure everything else is applied. Read finds out what is live.
 		if err := r.client.PublishAgent(ctx, id); err != nil {
 			addAPIError(&resp.Diagnostics, "publishing the agent", err)
 		}

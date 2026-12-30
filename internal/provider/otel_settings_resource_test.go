@@ -10,7 +10,10 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -156,6 +159,29 @@ func TestAccOtelSettings_headersKeptWithoutVersionChange(t *testing.T) {
 			Check:             remoteHeaders(t, ""),
 		},
 		resource.TestStep{Config: provider + otelConfig("exporter_tracing_path = \"/c\"\nexporter_headers_wo = \"\""), ConfigPlanChecks: emptyPlan()},
+	)
+}
+
+// The version stays the same while the text is not known during the plan.
+func TestAccOtelSettings_headerUnknownDuringPlan(t *testing.T) {
+	config := func(n int, extra string) string {
+		return fmt.Sprintf(`
+resource "terraform_data" "new%[1]d" {
+  input = "v"
+}
+resource "n8n_otel_settings" "o" {
+  exporter_headers_wo         = "x-one=1,x-new%[1]d=${terraform_data.new%[1]d.output}"
+  exporter_headers_wo_version = 1
+  %[2]s
+}
+`, n, extra)
+	}
+	has := func(names string) resource.TestCheckFunc { return remoteHeaders(t, names) }
+	settingsTest(t, client.SettingsOtel,
+		resource.TestStep{Config: otelConfig(headersConfig("x-one=1", 1))},
+		resource.TestStep{Config: config(1, ""), Check: has("x-one=" + headerMask + ",x-new1=" + headerMask)},
+		resource.TestStep{Config: config(2, `exporter_endpoint = "http://127.0.0.1:11"`), Check: has("x-one=" + headerMask + ",x-new2=" + headerMask)},
+		resource.TestStep{Config: config(2, `exporter_endpoint = "http://127.0.0.1:11"`), ConfigPlanChecks: emptyPlan()},
 	)
 }
 
@@ -347,6 +373,29 @@ func TestOtelSettings_envManaged(t *testing.T) {
 	}
 }
 
+// Terraform prints the source line of the attribute that a diagnostic points to.
+func showsSourceLine(diags diag.Diagnostics) bool {
+	for _, d := range diags {
+		if at, ok := d.(diag.DiagnosticWithPath); ok && at.Path().Equal(path.Root("exporter_headers_wo")) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestHeadersValidator_hidesTheSourceLine(t *testing.T) {
+	var resp validator.StringResponse
+	headersValidator{}.ValidateString(context.Background(), validator.StringRequest{
+		Path: path.Root("exporter_headers_wo"), ConfigValue: types.StringValue("x-one=hush-hush,broken"),
+	}, &resp)
+	if !resp.Diagnostics.HasError() || showsSourceLine(resp.Diagnostics) {
+		t.Errorf("diagnostics = %v, want an error without a source line", resp.Diagnostics)
+	}
+	if d := resp.Diagnostics[0]; !strings.Contains(d.Summary()+d.Detail(), "exporter_headers_wo") {
+		t.Errorf("the error does not name the attribute: %v", d)
+	}
+}
+
 func TestOtelSettings_warnings(t *testing.T) {
 	ctx := context.Background()
 	c, _ := fakeServer(t, map[string]string{"GET /settings/otel": defaultOtel})
@@ -386,6 +435,9 @@ func TestOtelSettings_warnings(t *testing.T) {
 					t.Errorf("unexpected: %v", resp.Diagnostics)
 				}
 				return
+			}
+			if showsSourceLine(resp.Diagnostics) {
+				t.Error("Terraform would print the line with the headers")
 			}
 			if len(resp.Diagnostics) != 1 || !strings.Contains(resp.Diagnostics[0].Detail(), tc.want) || strings.Contains(resp.Diagnostics[0].Detail(), "hush-hush") {
 				t.Errorf("diagnostics = %v, want one with %q", resp.Diagnostics, tc.want)

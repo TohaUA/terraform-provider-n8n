@@ -107,6 +107,7 @@ func (headersValidator) ValidateString(_ context.Context, req validator.StringRe
 		return
 	}
 	if _, err := parseHeaders(req.ConfigValue.ValueString()); err != nil {
-		resp.Diagnostics.AddAttributeError(req.Path, "Invalid headers", err.Error())
+		// Without the path, because Terraform would print the line with the headers.
+		resp.Diagnostics.AddError("Invalid "+req.Path.String(), err.Error())
 	}
 }

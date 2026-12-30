@@ -66,7 +66,8 @@ func (r *skillResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 	)
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A skill: instructions, with optional files, that agents load when they need them.\n\n" +
-			"Every change of the content saves a new version, and agents that follow the latest version use it at once. " +
+			"Every change of the content saves a new version. A published agent keeps using its copy of the old one until it is " +
+			"published again: if `n8n_agent` manages it, the plan after this apply shows that, and a second apply does it. " +
 			"n8n refuses to delete a skill that an agent still uses. To remove a skill from an agent and delete it in the same apply, " +
 			"the skill needs `create_before_destroy = true` in its `lifecycle` block; without it, Terraform deletes the skill first. " +
 			"Destroying the agent and the skill together needs nothing special.\n\n" +
@@ -125,9 +126,10 @@ func (r *skillResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Validators: []validator.String{stringvalidator.OneOf(scopeInstance, scopeProject)},
 			},
 			"project_id": schema.StringAttribute{
-				Optional:            true,
-				MarkdownDescription: "Project that owns the skill. Required for the scope `project`. Changing it moves the skill.",
-				Validators:          projectIDValidators(),
+				Optional: true,
+				MarkdownDescription: "Project that owns the skill. Required for the scope `project`. " +
+					"`project_id` of another resource, such as `n8n_workflow`, gives the ID. Changing it moves the skill.",
+				Validators: projectIDValidators(),
 			},
 			"available_to_assistant": schema.BoolAttribute{
 				Optional:            true,

@@ -4,7 +4,7 @@ page_title: "n8n_skill Resource - terraform-provider-n8n"
 subcategory: ""
 description: |-
   A skill: instructions, with optional files, that agents load when they need them.
-  Every change of the content saves a new version, and agents that follow the latest version use it at once. n8n refuses to delete a skill that an agent still uses. To remove a skill from an agent and delete it in the same apply, the skill needs create_before_destroy = true in its lifecycle block; without it, Terraform deletes the skill first. Destroying the agent and the skill together needs nothing special.
+  Every change of the content saves a new version. A published agent keeps using its copy of the old one until it is published again: if n8n_agent manages it, the plan after this apply shows that, and a second apply does it. n8n refuses to delete a skill that an agent still uses. To remove a skill from an agent and delete it in the same apply, the skill needs create_before_destroy = true in its lifecycle block; without it, Terraform deletes the skill first. Destroying the agent and the skill together needs nothing special.
   n8n does not allow changes to a skill while it syncs from GitHub.
 ---
 
@@ -12,7 +12,7 @@ description: |-
 
 A skill: instructions, with optional files, that agents load when they need them.
 
-Every change of the content saves a new version, and agents that follow the latest version use it at once. n8n refuses to delete a skill that an agent still uses. To remove a skill from an agent and delete it in the same apply, the skill needs `create_before_destroy = true` in its `lifecycle` block; without it, Terraform deletes the skill first. Destroying the agent and the skill together needs nothing special.
+Every change of the content saves a new version. A published agent keeps using its copy of the old one until it is published again: if `n8n_agent` manages it, the plan after this apply shows that, and a second apply does it. n8n refuses to delete a skill that an agent still uses. To remove a skill from an agent and delete it in the same apply, the skill needs `create_before_destroy = true` in its `lifecycle` block; without it, Terraform deletes the skill first. Destroying the agent and the skill together needs nothing special.
 
 n8n does not allow changes to a skill while it syncs from GitHub.
 
@@ -37,7 +37,7 @@ resource "n8n_skill" "invoices" {
   description  = "How to read and check an invoice."
   instructions = "Compare the total with the sum of the lines. Report every difference."
   scope        = "project"
-  project_id   = "DrDt4CjHgZjPe1v6"
+  project_id   = n8n_workflow.invoices.project_id
 }
 ```
 
@@ -55,7 +55,7 @@ resource "n8n_skill" "invoices" {
 
 - `available_to_assistant` (Boolean) Whether n8n's AI assistant can use the skill. Defaults to `false`.
 - `available_to_mcp` (Boolean) Whether MCP clients can use the skill. Defaults to `false`.
-- `project_id` (String) Project that owns the skill. Required for the scope `project`. Changing it moves the skill.
+- `project_id` (String) Project that owns the skill. Required for the scope `project`. `project_id` of another resource, such as `n8n_workflow`, gives the ID. Changing it moves the skill.
 - `references` (Attributes Map) Files of the skill, by their path inside the skill's folder, such as `docs/style.md`. Files that somebody adds in n8n show as a change, because an update removes them. (see [below for nested schema](#nestedatt--references))
 
 ### Read-Only
