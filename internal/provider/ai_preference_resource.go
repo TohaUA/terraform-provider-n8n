@@ -127,6 +127,16 @@ func (r *aiPreferenceResource) ModifyPlan(ctx context.Context, req resource.Modi
 	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("user_id"), userID)...)
 }
 
+func modelOf(p *client.AIPreference) aiPreferenceModel {
+	return aiPreferenceModel{
+		ID:        types.StringValue(p.ID),
+		Content:   types.StringValue(p.Content),
+		Scope:     types.StringValue(p.Scope),
+		UserID:    types.StringPointerValue(p.UserID),
+		ProjectID: types.StringPointerValue(p.ProjectID),
+	}
+}
+
 func (m aiPreferenceModel) toClient() client.AIPreference {
 	return client.AIPreference{
 		Content:   m.Content.ValueString(),
@@ -171,19 +181,26 @@ func (r *aiPreferenceResource) Read(ctx context.Context, req resource.ReadReques
 		addAPIError(&resp.Diagnostics, "reading the AI preference", err)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, aiPreferenceModel{
-		ID:        types.StringValue(found.ID),
-		Content:   types.StringValue(found.Content),
-		Scope:     types.StringValue(found.Scope),
-		UserID:    types.StringPointerValue(found.UserID),
-		ProjectID: types.StringPointerValue(found.ProjectID),
-	})...)
+	resp.Diagnostics.Append(resp.State.Set(ctx, modelOf(found))...)
 }
 
 func (r *aiPreferenceResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan aiPreferenceModel
+	var plan, state aiPreferenceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	// n8n has no version check for preferences, so this leaves only the moment
+	// between both calls in which a change can be lost.
+	current, err := r.client.GetAIPreference(ctx, plan.ID.ValueString())
+	if err != nil {
+		addAPIError(&resp.Diagnostics, "reading the AI preference", err)
+		return
+	}
+	if found := modelOf(current); found != state && found != plan {
+		resp.Diagnostics.AddError("The AI preference was changed in n8n",
+			"Somebody changed the preference after Terraform read it, so nothing was overwritten. Plan again to see the change.")
 		return
 	}
 	if err := r.client.UpdateAIPreference(ctx, plan.ID.ValueString(), plan.toClient()); err != nil {

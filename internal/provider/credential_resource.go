@@ -119,7 +119,7 @@ func (r *credentialResource) Create(ctx context.Context, req resource.CreateRequ
 	}
 	data, err := decodeObject(secret.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("data_wo"), "Invalid credential data", err.Error())
+		resp.Diagnostics.AddError("Invalid data_wo", err.Error())
 		return
 	}
 	created, err := r.client.CreateCredential(ctx, client.CredentialCreate{
@@ -194,7 +194,7 @@ func (r *credentialResource) Update(ctx context.Context, req resource.UpdateRequ
 		}
 		data, err := decodeObject(secret.ValueString())
 		if err != nil {
-			resp.Diagnostics.AddAttributeError(path.Root("data_wo"), "Invalid credential data", err.Error())
+			resp.Diagnostics.AddError("Invalid data_wo", err.Error())
 			return
 		}
 		in.Data = data
@@ -269,6 +269,7 @@ func (jsonObjectValidator) ValidateString(_ context.Context, req validator.Strin
 		return
 	}
 	if _, err := decodeObject(req.ConfigValue.ValueString()); err != nil {
-		resp.Diagnostics.AddAttributeError(req.Path, "Invalid JSON", err.Error())
+		// Without the path, because Terraform would print the line with the secret.
+		resp.Diagnostics.AddError("Invalid "+req.Path.String(), err.Error())
 	}
 }

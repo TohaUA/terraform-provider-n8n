@@ -374,9 +374,9 @@ func TestOtelSettings_envManaged(t *testing.T) {
 }
 
 // Terraform prints the source line of the attribute that a diagnostic points to.
-func showsSourceLine(diags diag.Diagnostics) bool {
+func showsSourceLine(diags diag.Diagnostics, attribute string) bool {
 	for _, d := range diags {
-		if at, ok := d.(diag.DiagnosticWithPath); ok && at.Path().Equal(path.Root("exporter_headers_wo")) {
+		if at, ok := d.(diag.DiagnosticWithPath); ok && at.Path().Equal(path.Root(attribute)) {
 			return true
 		}
 	}
@@ -388,7 +388,7 @@ func TestHeadersValidator_hidesTheSourceLine(t *testing.T) {
 	headersValidator{}.ValidateString(context.Background(), validator.StringRequest{
 		Path: path.Root("exporter_headers_wo"), ConfigValue: types.StringValue("x-one=hush-hush,broken"),
 	}, &resp)
-	if !resp.Diagnostics.HasError() || showsSourceLine(resp.Diagnostics) {
+	if !resp.Diagnostics.HasError() || showsSourceLine(resp.Diagnostics, "exporter_headers_wo") {
 		t.Errorf("diagnostics = %v, want an error without a source line", resp.Diagnostics)
 	}
 	if d := resp.Diagnostics[0]; !strings.Contains(d.Summary()+d.Detail(), "exporter_headers_wo") {
@@ -436,7 +436,7 @@ func TestOtelSettings_warnings(t *testing.T) {
 				}
 				return
 			}
-			if showsSourceLine(resp.Diagnostics) {
+			if showsSourceLine(resp.Diagnostics, "exporter_headers_wo") {
 				t.Error("Terraform would print the line with the headers")
 			}
 			if len(resp.Diagnostics) != 1 || !strings.Contains(resp.Diagnostics[0].Detail(), tc.want) || strings.Contains(resp.Diagnostics[0].Detail(), "hush-hush") {
