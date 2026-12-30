@@ -134,6 +134,24 @@ func TestReconcileDefinition(t *testing.T) {
 	}
 }
 
+// n8n stores numbers as float64, so its copy of a larger one is not drift. A
+// change of that number in the configuration still is a change.
+func TestLargeNumbers(t *testing.T) {
+	definition := func(number string) string {
+		return `{"nodes":[{"name":"A","parameters":{"x":` + number + `}}],"connections":{"A":{"main":[[{"node":"A","type":"main","index":` + number + `}]]}}}`
+	}
+	prior := definition("9007199254740993")
+	if got, err := reconcileDefinition(prior, mustDefinition(t, definition("9007199254740992"))); err != nil || got != prior {
+		t.Errorf("rounding is reported as drift: %s, %v", got, err)
+	}
+	if got, err := reconcileDefinition(prior, mustDefinition(t, definition("9007199254740994"))); err != nil || got == prior {
+		t.Errorf("a real change is not reported (err = %v)", err)
+	}
+	if sameDefinition(prior, definition("9007199254740992")) {
+		t.Error("a change of the configuration is not planned")
+	}
+}
+
 func TestRemovedSettings(t *testing.T) {
 	old := map[string]any{"b": 1, "a": 2, "c": 3}
 	if got := removedSettings(old, map[string]any{"c": 9}); !reflect.DeepEqual(got, []string{"a", "b"}) {

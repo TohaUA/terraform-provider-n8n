@@ -150,6 +150,14 @@ func TestAccWorkflow_uiExport(t *testing.T) {
 	)
 }
 
+func TestAccWorkflow_largeNumber(t *testing.T) {
+	cfg := workflowConfig(randName(), `{"nodes":[{"name":"Set","type":"n8n-nodes-base.set","typeVersion":3,"position":[0,0],"parameters":{"n":9007199254740993}}],"connections":{}}`, "")
+	workflowTest(t,
+		resource.TestStep{Config: cfg},
+		resource.TestStep{Config: cfg, ConfigPlanChecks: emptyPlan()},
+	)
+}
+
 func TestAccWorkflow_tags(t *testing.T) {
 	name, a, b := randName(), randName(), randName()
 	def := webhookDefinition(randName(), "GET", `{}`)

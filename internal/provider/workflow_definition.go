@@ -118,7 +118,7 @@ func reconcileDefinition(prior string, remote map[string]any) (string, error) {
 			return !ok
 		})
 		configured["settings"] = settings
-		if jsonsubset.Contains(remote, configured) && !editedByAdding(remote, configured) {
+		if jsonsubset.ContainsRounded(remote, configured) && !editedByAdding(remote, configured) {
 			return prior, nil
 		}
 	}
@@ -135,7 +135,7 @@ func reconcileDefinition(prior string, remote map[string]any) (string, error) {
 // editedByAdding finds the additions that people make and n8n does not: new
 // connections and disabled nodes. It expects a remote that contains configured.
 func editedByAdding(remote, configured map[string]any) bool {
-	if !jsonsubset.Contains(configured["connections"], remote["connections"]) {
+	if !jsonsubset.ContainsRounded(configured["connections"], remote["connections"]) {
 		return true
 	}
 	nodes, _ := remote["nodes"].([]any)
