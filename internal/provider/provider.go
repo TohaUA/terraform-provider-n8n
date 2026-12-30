@@ -108,6 +108,7 @@ func (p *n8nProvider) Resources(context.Context) []func() resource.Resource {
 		newFolderResource,
 		newDataTableResource,
 		newDataTableRowResource,
+		newCommunityPackageResource,
 	}
 }
 
