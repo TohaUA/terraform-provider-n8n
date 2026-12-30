@@ -14,6 +14,7 @@ Manages a self-hosted [n8n](https://n8n.io) instance through its public API, cov
 ```terraform
 terraform {
   required_providers {
+    # OpenTofu needs the full address: registry.terraform.io/tohaua/n8n
     n8n = {
       source = "tohaua/n8n"
     }

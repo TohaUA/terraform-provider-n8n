@@ -37,7 +37,7 @@ jobs:
           test -z "$(git status --porcelain docs)" || { git status --short docs; git diff docs; exit 1; }
 
   acceptance:
-    name: ${{ matrix.tool }} ${{ matrix.version }}, n8n ${{ matrix.n8n }}
+    name: ${{ matrix.tool }} ${{ matrix.version }}, n8n ${{ matrix.n8n }}${{ matrix.compose && ' on PostgreSQL' }}
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -50,8 +50,10 @@ jobs:
           - { tool: terraform, version: latest, n8n: stable }
           - { tool: tofu, version: "~1.11.0", n8n: "3.7.6" }
           - { tool: tofu, version: latest, n8n: stable }
+          - { tool: tofu, version: latest, n8n: "3.7.6", compose: "docker-compose.yml:docker-compose.postgres.yml" }
     env:
       N8N_VERSION: ${{ matrix.n8n }}
+      COMPOSE_FILE: ${{ matrix.compose || 'docker-compose.yml' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

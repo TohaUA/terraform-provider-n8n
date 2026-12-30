@@ -1,5 +1,6 @@
 terraform {
   required_providers {
+    # OpenTofu needs the full address: registry.terraform.io/tohaua/n8n
     n8n = {
       source = "tohaua/n8n"
     }

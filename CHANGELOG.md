@@ -4,6 +4,7 @@
 
 ### Features
 
+* first resources: `n8n_workflow`, `n8n_credential`, `n8n_folder` and `n8n_tag` ([5f5d9cc](https://github.com/TohaUA/terraform-provider-n8n/commit/5f5d9cc8044ffdbd9e003f20a5d6c5f63bb81303))
 * add data tables, community packages and users ([#5](https://github.com/TohaUA/terraform-provider-n8n/issues/5)) ([9018998](https://github.com/TohaUA/terraform-provider-n8n/commit/9018998896b8a971ecaff06575dacc401826858e))
 * agents, skills, AI preferences and instance settings ([#6](https://github.com/TohaUA/terraform-provider-n8n/issues/6)) ([13ad119](https://github.com/TohaUA/terraform-provider-n8n/commit/13ad1195407c3cfbd8105e605fc4f9f5a7565dd7))
 * data sources ([#7](https://github.com/TohaUA/terraform-provider-n8n/issues/7)) ([ed84d08](https://github.com/TohaUA/terraform-provider-n8n/commit/ed84d081e38c595c4c88ec2de456649bbc08653c))
