@@ -30,13 +30,9 @@ func rowQuery(id int64) (url.Values, error) {
 	return url.Values{"filter": {string(filter)}}, err
 }
 
-// oneRow turns an empty result into a 404, because n8n answers 200 for rows
-// that do not exist.
-func oneRow(rows []map[string]any, method, path string, id int64) (map[string]any, error) {
-	if len(rows) == 0 {
-		return nil, &APIError{StatusCode: http.StatusNotFound, Method: method, Path: path, Message: fmt.Sprintf("the table has no row %d", id)}
-	}
-	return rows[0], nil
+// RowNotFound is the error for a missing row. n8n itself answers 200 for one.
+func RowNotFound(tableID string, id int64) error {
+	return &APIError{StatusCode: http.StatusNotFound, Method: http.MethodGet, Path: rowsPath(tableID), Message: fmt.Sprintf("the table has no row %d", id)}
 }
 
 // InsertRow returns the new row, including its "id" and "createdAt".
@@ -65,7 +61,10 @@ func (c *Client) GetRow(ctx context.Context, tableID string, id int64) (map[stri
 	if err := c.do(ctx, request{method: http.MethodGet, path: path, query: q, out: &page}); err != nil {
 		return nil, err
 	}
-	return oneRow(page.Data, http.MethodGet, path, id)
+	if len(page.Data) == 0 {
+		return nil, RowNotFound(tableID, id)
+	}
+	return page.Data[0], nil
 }
 
 // UpdateRow changes the given columns; nil clears one. n8n refuses empty values.
@@ -76,8 +75,10 @@ func (c *Client) UpdateRow(ctx context.Context, tableID string, id int64, values
 	if err := c.do(ctx, request{method: http.MethodPatch, path: path, in: in, out: &out}); err != nil {
 		return err
 	}
-	_, err := oneRow(out, http.MethodPatch, path, id)
-	return err
+	if len(out) == 0 {
+		return RowNotFound(tableID, id)
+	}
+	return nil
 }
 
 // DeleteRow succeeds when the row does not exist.
