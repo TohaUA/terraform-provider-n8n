@@ -167,7 +167,9 @@ func (r *credentialResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 	state.Name = types.StringValue(found.Name)
 	state.Type = types.StringValue(found.Type)
-	state.Description = stringOrNull(found.Description)
+	if state.Description.IsNull() || !sameTrimmed(state.Description.ValueString(), found.Description) {
+		state.Description = stringOrNull(found.Description)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 

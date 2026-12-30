@@ -64,7 +64,15 @@ func sortColumns(t *DataTable) {
 // RenameDataTable must not be called with the current name: n8n answers that
 // with a conflict.
 func (c *Client) RenameDataTable(ctx context.Context, id, name string) error {
-	return c.do(ctx, request{method: http.MethodPatch, path: dataTablePath(id), in: map[string]string{"name": name}})
+	err := c.do(ctx, request{method: http.MethodPatch, path: dataTablePath(id), in: map[string]string{"name": name}})
+	if !IsConflict(err) {
+		return err
+	}
+	// After a lost answer the repeated request conflicts with its own success.
+	if t, getErr := c.GetDataTable(ctx, id); getErr == nil && t.Name == name {
+		return nil
+	}
+	return err
 }
 
 func (c *Client) DeleteDataTable(ctx context.Context, id string) error {

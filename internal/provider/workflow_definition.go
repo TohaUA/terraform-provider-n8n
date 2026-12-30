@@ -196,8 +196,8 @@ func uniqueByName(nodes []any) map[string]map[string]any {
 }
 
 // renamedNodes names the nodes that carryNodeIDs loses track of: gone from the
-// definition while a new one appears, neither with an ID that would tell n8n
-// whether they are the same.
+// definition while a new one without an ID appears. The old one may have an ID
+// that n8n generated, which the state holds after an import or an edit in n8n.
 func renamedNodes(old, updated []any) []string {
 	before, after := nodeNames(old), nodeNames(updated)
 	added := slices.ContainsFunc(updated, func(n any) bool {
@@ -207,10 +207,17 @@ func renamedNodes(old, updated []any) []string {
 	if !added {
 		return nil
 	}
+	kept := map[any]bool{}
+	for _, n := range updated {
+		if node, _ := n.(map[string]any); node["id"] != nil {
+			kept[node["id"]] = true
+		}
+	}
 	var out []string
 	for _, n := range old {
-		name, hasID := nodeIdentity(n)
-		if name != "" && !hasID && !after[name] && !slices.Contains(out, name) {
+		name, _ := nodeIdentity(n)
+		node, _ := n.(map[string]any)
+		if name != "" && !kept[node["id"]] && !after[name] && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}

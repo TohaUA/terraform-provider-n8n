@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -24,6 +25,11 @@ var (
 	// Build metadata is left out: npm drops it, so n8n would report another version.
 	exactVersionPattern = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 )
+
+// packageMutex keeps the check for an installed package and the install
+// together. n8n installs over a package that it could not load, and does not
+// notice two installs of the same package at the same time.
+var packageMutex sync.Mutex
 
 type communityPackageResource struct {
 	client *client.Client
@@ -77,7 +83,20 @@ func (r *communityPackageResource) Create(ctx context.Context, req resource.Crea
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	packageMutex.Lock()
+	defer packageMutex.Unlock()
+
 	name := plan.Name.ValueString()
+	existing, err := r.client.GetPackage(ctx, name)
+	if err == nil {
+		resp.Diagnostics.AddAttributeError(path.Root("name"), "The community package is already installed",
+			fmt.Sprintf("n8n already has %s %s.%s", name, existing.InstalledVersion, importHint("n8n_community_package", name)))
+		return
+	}
+	if !client.IsNotFound(err) {
+		addAPIError(&resp.Diagnostics, "checking whether the community package is installed", err)
+		return
+	}
 	if err := r.client.InstallPackage(ctx, name, plan.Version.ValueString()); err != nil {
 		if strings.Contains(err.Error(), "is already installed") {
 			err = fmt.Errorf("%w%s", err, importHint("n8n_community_package", name))

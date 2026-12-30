@@ -23,7 +23,12 @@ const (
 	defaultMaxRetries     = 4
 	defaultRetryBaseDelay = 500 * time.Millisecond
 	maxRetryDelay         = 30 * time.Second
-	pageSize              = "250"
+	// defaultInProgressLimit covers the slowest thing n8n does before it
+	// answers a POST, installing a package.
+	defaultInProgressLimit = 5 * time.Minute
+	// inProgressDelay is the backoff step used while waiting for that, 2 s by default.
+	inProgressDelay = 2
+	pageSize        = "250"
 )
 
 type Config struct {
@@ -38,13 +43,14 @@ type Config struct {
 }
 
 type Client struct {
-	baseURL    string
-	apiKey     string
-	userAgent  string
-	maxRetries int
-	baseDelay  time.Duration
-	timeout    time.Duration
-	http       *http.Client
+	baseURL         string
+	apiKey          string
+	userAgent       string
+	maxRetries      int
+	baseDelay       time.Duration
+	inProgressLimit time.Duration
+	timeout         time.Duration
+	http            *http.Client
 }
 
 func New(cfg Config) (*Client, error) {
@@ -84,6 +90,7 @@ func New(cfg Config) (*Client, error) {
 	if c.timeout == 0 {
 		c.timeout = defaultTimeout
 	}
+	c.inProgressLimit = defaultInProgressLimit
 	return c, nil
 }
 
@@ -112,6 +119,7 @@ func (c *Client) do(ctx context.Context, r request) error {
 	}
 	repeatable := r.method != http.MethodPost || r.idempotent
 
+	start := time.Now()
 	for attempt := 0; ; attempt++ {
 		res, err := c.attempt(ctx, r, body, key)
 		if ctx.Err() != nil {
@@ -143,6 +151,15 @@ func (c *Client) do(ctx context.Context, r request) error {
 			}
 		} else {
 			err = fmt.Errorf("%s %s: %w", r.method, r.path, err)
+		}
+		// n8n is still busy with the first try. Giving up now would lose track
+		// of whatever it is creating.
+		if r.idempotent && attempt > 0 && isInProgress(err) && time.Since(start) < c.inProgressLimit {
+			attempt--
+			if waitErr := sleep(ctx, c.delay(inProgressDelay, res.retryAfter)); waitErr != nil {
+				return fmt.Errorf("%s %s: %w", r.method, r.path, waitErr)
+			}
+			continue
 		}
 		if !retry || attempt >= c.maxRetries {
 			return err

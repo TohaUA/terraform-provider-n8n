@@ -72,3 +72,9 @@ func UnlicensedFeature(err error) (string, bool) {
 	}
 	return m[1], true
 }
+
+// isInProgress recognises the answer to a repeated request whose first try has
+// not finished. Only the text tells it from other conflicts.
+func isInProgress(err error) bool {
+	return IsConflict(err) && strings.Contains(err.Error(), "already in progress")
+}

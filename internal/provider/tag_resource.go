@@ -56,9 +56,15 @@ func projectIDValidators() []validator.String {
 const notSpace = `[^\s\v\p{Z}\x{FEFF}]`
 
 var (
-	notBlankPattern = regexp.MustCompile(notSpace)
-	trimmedPattern  = regexp.MustCompile(`(?s)^` + notSpace + `(.*` + notSpace + `)?$`)
+	surroundingSpace = regexp.MustCompile(`^[\s\v\p{Z}\x{FEFF}]+|[\s\v\p{Z}\x{FEFF}]+$`)
+	notBlankPattern  = regexp.MustCompile(notSpace)
+	trimmedPattern   = regexp.MustCompile(`(?s)^` + notSpace + `(.*` + notSpace + `)?$`)
 )
+
+// sameTrimmed reports whether n8n makes the same text of a and b by trimming it.
+func sameTrimmed(a, b string) bool {
+	return surroundingSpace.ReplaceAllString(a, "") == surroundingSpace.ReplaceAllString(b, "")
+}
 
 // notBlank is for text that n8n trims to nothing, which would be a change on
 // every plan.

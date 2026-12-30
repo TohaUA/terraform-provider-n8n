@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,6 +42,8 @@ func (r *dataTableRowResource) Schema(_ context.Context, _ resource.SchemaReques
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "One row of a data table, for seed data and small lookup tables.\n\n" +
 			"Only the columns named in `values` are managed. Workflows may fill the others.\n\n" +
+			"An import cannot know which columns you want to manage, so the first plan shows every filled column that is not in " +
+			"`values` as removed. Applying it only stops managing those columns; their values stay in n8n.\n\n" +
 			"When the type of a column changes, n8n empties the column in every row. The next plan then shows the lost values, " +
 			"and applying it writes them again.",
 		Attributes: map[string]schema.Attribute{
@@ -71,6 +74,36 @@ func (r *dataTableRowResource) Schema(_ context.Context, _ resource.SchemaReques
 
 func (r *dataTableRowResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	r.client = configureClient(req.ProviderData, &resp.Diagnostics)
+}
+
+// importedKey marks a row whose state still names all filled columns, because an
+// import cannot see the configuration.
+const importedKey = "imported" // secret-scan: allow
+
+func (r *dataTableRowResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	imported, diags := req.Private.GetKey(ctx, importedKey)
+	resp.Diagnostics.Append(diags...)
+	var state, plan types.Map
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("values"), &state)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("values"), &plan)...)
+	if resp.Diagnostics.HasError() || len(imported) == 0 || plan.IsUnknown() {
+		return
+	}
+	var left []string
+	for name := range state.Elements() {
+		if _, managed := plan.Elements()[name]; !managed {
+			left = append(left, name)
+		}
+	}
+	if len(left) > 0 {
+		slices.Sort(left)
+		resp.Diagnostics.AddAttributeWarning(path.Root("values"), "Some columns of the imported row are not managed",
+			fmt.Sprintf("These columns have a value in n8n but are not in values: %s. The plan shows them as removed, but they keep "+
+				"their values in n8n. To empty a column, set it to null.", quoteAll(left)))
+	}
 }
 
 func (r *dataTableRowResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -132,7 +165,13 @@ func (r *dataTableRowResource) Update(ctx context.Context, req resource.UpdateRe
 		return
 	}
 	tableID := state.DataTableID.ValueString()
-	values, ok := r.encodeValues(ctx, tableID, plan.Values, state.Values, &resp.Diagnostics)
+	imported, diags := req.Private.GetKey(ctx, importedKey)
+	resp.Diagnostics.Append(diags...)
+	managed := state.Values
+	if len(imported) > 0 {
+		managed = nil
+	}
+	values, ok := r.encodeValues(ctx, tableID, plan.Values, managed, &resp.Diagnostics)
 	if !ok {
 		return
 	}
@@ -149,6 +188,9 @@ func (r *dataTableRowResource) Update(ctx context.Context, req resource.UpdateRe
 			addAPIError(&resp.Diagnostics, "updating the data table row", err)
 			return
 		}
+	}
+	if len(imported) > 0 {
+		resp.Diagnostics.Append(resp.Private.SetKey(ctx, importedKey, nil)...)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
@@ -179,6 +221,7 @@ func (r *dataTableRowResource) ImportState(ctx context.Context, req resource.Imp
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("data_table_id"), tableID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, importedKey, []byte("true"))...)
 }
 
 func rowID(s string) (int64, error) {

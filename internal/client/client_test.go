@@ -260,3 +260,33 @@ func TestDelay_LimitsRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+// n8n may still work on a request that a proxy or the client gave up on. It
+// answers the repeated request with this conflict until the first one is done.
+func TestDo_WaitsWhileTheFirstRequestIsInProgress(t *testing.T) {
+	replies := []reply{{status: 504}}
+	for range 12 {
+		replies = append(replies, reply{status: 409, body: `{"message":"A request with this Idempotency-Key is already in progress"}`})
+	}
+	replies = append(replies, reply{status: 201, body: `{"id":"T"}`})
+	c, calls := fakeAPI(t, replies...)
+	got, err := c.CreateDataTable(context.Background(), DataTableCreate{Name: "n"})
+	if err != nil || got.ID != "T" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	keys := map[string]bool{}
+	for _, call := range calls() {
+		keys[call.header.Get("Idempotency-Key")] = true
+	}
+	if len(calls()) != 14 || len(keys) != 1 {
+		t.Errorf("%d calls with %d keys, want 14 with 1", len(calls()), len(keys))
+	}
+}
+
+func TestDo_StopsWaitingForARequestThatNeverEnds(t *testing.T) {
+	c, _ := fakeAPI(t, reply{status: 504}, reply{status: 409, body: `{"message":"A request with this Idempotency-Key is already in progress"}`})
+	c.inProgressLimit = 50 * time.Millisecond
+	if _, err := c.CreateDataTable(context.Background(), DataTableCreate{Name: "n"}); !IsConflict(err) {
+		t.Errorf("err = %v, want the conflict", err)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"time"
 )
 
 // User has no field for the invite link, because whoever holds the link can
@@ -24,6 +25,10 @@ func withoutLinks(s string) string { return linkPattern.ReplaceAllString(s, "[li
 
 func userPath(idOrEmail string) string { return "/users/" + url.PathEscape(idOrEmail) }
 
+// inviteTimeout exceeds the 2 minutes that n8n waits for a mail server that does
+// not answer. By then the account exists.
+const inviteTimeout = 3 * time.Minute
+
 // InviteUser returns a user together with an error when n8n created the
 // account but could not send the invite.
 //
@@ -35,7 +40,7 @@ func (c *Client) InviteUser(ctx context.Context, email, role string) (*User, err
 		Error string `json:"error"`
 	}
 	in := []map[string]string{{"email": email, "role": role}}
-	if err := c.do(ctx, request{method: http.MethodPost, path: "/users", in: in, out: &out, idempotent: true}); err != nil {
+	if err := c.do(ctx, request{method: http.MethodPost, path: "/users", in: in, out: &out, idempotent: true, timeout: inviteTimeout}); err != nil {
 		var apiErr *APIError
 		if errors.As(err, &apiErr) {
 			apiErr.Message = withoutLinks(apiErr.Message)

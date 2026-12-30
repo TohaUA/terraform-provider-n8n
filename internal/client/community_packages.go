@@ -25,10 +25,11 @@ func (c *Client) InstallPackage(ctx context.Context, name, version string) error
 	return c.do(ctx, request{method: http.MethodPost, path: packagesPath, in: in, idempotent: true, timeout: packageTimeout})
 }
 
-// GetPackage searches the list, because n8n has no endpoint for one package.
+// GetPackage searches the list, because n8n has no endpoint for one package. The
+// list can be slow: with unverified packages allowed, n8n asks npm for updates.
 func (c *Client) GetPackage(ctx context.Context, name string) (*CommunityPackage, error) {
 	var all []CommunityPackage
-	if err := c.do(ctx, request{method: http.MethodGet, path: packagesPath, out: &all}); err != nil {
+	if err := c.do(ctx, request{method: http.MethodGet, path: packagesPath, out: &all, timeout: packageTimeout}); err != nil {
 		if IsNotFound(err) {
 			// Not wrapped, so that a missing endpoint does not pass for a missing package.
 			return nil, fmt.Errorf("this n8n instance does not offer community packages: %s", err.Error())

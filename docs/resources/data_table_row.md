@@ -5,6 +5,7 @@ subcategory: ""
 description: |-
   One row of a data table, for seed data and small lookup tables.
   Only the columns named in values are managed. Workflows may fill the others.
+  An import cannot know which columns you want to manage, so the first plan shows every filled column that is not in values as removed. Applying it only stops managing those columns; their values stay in n8n.
   When the type of a column changes, n8n empties the column in every row. The next plan then shows the lost values, and applying it writes them again.
 ---
 
@@ -13,6 +14,8 @@ description: |-
 One row of a data table, for seed data and small lookup tables.
 
 Only the columns named in `values` are managed. Workflows may fill the others.
+
+An import cannot know which columns you want to manage, so the first plan shows every filled column that is not in `values` as removed. Applying it only stops managing those columns; their values stay in n8n.
 
 When the type of a column changes, n8n empties the column in every row. The next plan then shows the lost values, and applying it writes them again.
 

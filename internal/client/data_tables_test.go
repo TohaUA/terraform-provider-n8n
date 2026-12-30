@@ -33,3 +33,15 @@ func TestCreateDataTable_SendsEmptyColumns(t *testing.T) {
 		t.Errorf("body = %s, Idempotency-Key = %q", got.body, got.header.Get("Idempotency-Key"))
 	}
 }
+
+func TestRenameDataTable_LostAnswer(t *testing.T) {
+	conflict := reply{status: 409, body: `{"message":"Data table with name 'new' already exists in this project"}`}
+	c, _ := fakeAPI(t, reply{status: 504}, conflict, reply{status: 200, body: `{"id":"T","name":"new"}`})
+	if err := c.RenameDataTable(context.Background(), "T", "new"); err != nil {
+		t.Errorf("the rename worked, but got %v", err)
+	}
+	c, _ = fakeAPI(t, conflict, reply{status: 200, body: `{"id":"T","name":"old"}`})
+	if err := c.RenameDataTable(context.Background(), "T", "new"); !IsConflict(err) {
+		t.Errorf("err = %v, want the conflict with another table", err)
+	}
+}
