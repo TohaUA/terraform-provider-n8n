@@ -1,0 +1,1 @@
+terraform import n8n_otel_settings.this settings
