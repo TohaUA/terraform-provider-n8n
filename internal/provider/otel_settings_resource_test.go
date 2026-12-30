@@ -1,16 +1,12 @@
 package provider
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -111,24 +107,14 @@ func TestAccOtelSettings_basic(t *testing.T) {
 // recordingHeaders returns the header texts of all updates so far.
 func recordingHeaders(t *testing.T) (string, func() []string) {
 	t.Helper()
-	var mu sync.Mutex
-	var sent []string
-	provider := interceptingProxy(t, func(_ http.ResponseWriter, r *http.Request) bool {
-		if r.Method == http.MethodPut {
-			b, _ := io.ReadAll(r.Body)
-			r.Body = io.NopCloser(bytes.NewReader(b))
-			var body struct{ ExporterHeaders string }
-			_ = json.Unmarshal(b, &body)
-			mu.Lock()
-			sent = append(sent, body.ExporterHeaders)
-			mu.Unlock()
-		}
-		return false
-	})
+	provider, bodies := recordingProxy(t, http.MethodPut)
 	return provider, func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(sent)
+		var sent []string
+		for _, body := range bodies() {
+			text, _ := body[exporterHeaders].(string)
+			sent = append(sent, text)
+		}
+		return sent
 	}
 }
 

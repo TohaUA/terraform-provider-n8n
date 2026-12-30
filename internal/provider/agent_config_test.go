@@ -140,9 +140,11 @@ func TestDecodeConfig_Rejects(t *testing.T) {
 		`{"model":"","instructions":"x"}`: "name",
 		`{"name":"","model":"","instructions":"x"}`:                                "name",
 		`{"name":"` + strings.Repeat("x", 129) + `","model":"","instructions":""}`: "128",
-		`{"name":"a","instructions":"x"}`:                                          "model",
-		`{"name":"a","model":""}`:                                                  "instructions",
-		`{"name":"a","model":1,"instructions":"x"}`:                                "model",
+		// n8n counts such a character twice.
+		`{"name":"` + strings.Repeat("\U0001F680", 65) + `","model":"","instructions":""}`: "128",
+		`{"name":"a","instructions":"x"}`:                                                  "model",
+		`{"name":"a","model":""}`:                                                          "instructions",
+		`{"name":"a","model":1,"instructions":"x"}`:                                        "model",
 	} {
 		if _, err := decodeConfig(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("decodeConfig(%.60s) error = %v, want mention of %q", in, err, want)

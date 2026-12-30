@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -68,7 +67,9 @@ func (r *skillResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A skill: instructions, with optional files, that agents load when they need them.\n\n" +
 			"Every change of the content saves a new version, and agents that follow the latest version use it at once. " +
-			"n8n refuses to delete a skill that an agent still uses.\n\n" +
+			"n8n refuses to delete a skill that an agent still uses. To remove a skill from an agent and delete it in the same apply, " +
+			"the skill needs `create_before_destroy = true` in its `lifecycle` block; without it, Terraform deletes the skill first. " +
+			"Destroying the agent and the skill together needs nothing special.\n\n" +
 			"n8n does not allow changes to a skill while it syncs from GitHub.",
 		Attributes: map[string]schema.Attribute{
 			"id": idAttribute(),
@@ -182,11 +183,7 @@ func checkProjectScope(scope, projectID types.String, diags *diag.Diagnostics) {
 // refuses an update if the skill has another one by then.
 const skillHashKey = "skill_hash" // secret-scan: allow
 
-type privateState interface {
-	SetKey(ctx context.Context, key string, value []byte) diag.Diagnostics
-}
-
-func saveSkillHash(ctx context.Context, private privateState, s *client.Skill, diags *diag.Diagnostics) {
+func saveSkillHash(ctx context.Context, private privateWriter, s *client.Skill, diags *diag.Diagnostics) {
 	b, err := json.Marshal(s.SkillHash)
 	if err != nil {
 		diags.AddError("Error saving the version of the skill", err.Error())
@@ -258,6 +255,9 @@ func explainSkillRefusal(err error) error {
 	switch msg := err.Error(); {
 	case client.IsConflict(err) && strings.Contains(msg, "changed somewhere else"):
 		return fmt.Errorf("%w\n\nNothing was overwritten. Run the plan again to see what changed", err)
+	case client.IsConflict(err) && strings.Contains(msg, "is used by"):
+		return fmt.Errorf("%w\n\nRemove the skill from the agent first. To remove both in one apply, set create_before_destroy in "+
+			"the lifecycle block of the skill and apply that before you remove it. Terraform then updates the agent first", err)
 	// The source field does not tell: it stays "github" after the sync was stopped.
 	case strings.Contains(msg, "is synced from"):
 		return fmt.Errorf("%w\n\nTo keep the skill in Terraform, use the content that n8n has, or list the attributes that come "+
@@ -273,7 +273,7 @@ func (r *skillResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 		return
 	}
 	if err := r.client.DeleteSkill(ctx, id.ValueString()); err != nil && !client.IsNotFound(err) {
-		addAPIError(&resp.Diagnostics, "deleting the skill", err)
+		addAPIError(&resp.Diagnostics, "deleting the skill", explainSkillRefusal(err))
 	}
 }
 
@@ -330,26 +330,6 @@ func skillFromClient(s *client.Skill, known map[string]skillReference) skillMode
 
 // base64Pattern is what n8n accepts. Go's decoder also takes line breaks.
 var base64Pattern = regexp.MustCompile(`^(?:[0-9A-Za-z+/]{4})*(?:[0-9A-Za-z+/]{2}==|[0-9A-Za-z+/]{3}=)?$`)
-
-// lengthAtMost counts the way n8n does: characters beyond U+FFFF, such as most
-// emoji, count twice.
-type lengthAtMost int
-
-func (n lengthAtMost) Description(context.Context) string {
-	return fmt.Sprintf("must have at most %d characters", int(n))
-}
-
-func (n lengthAtMost) MarkdownDescription(ctx context.Context) string { return n.Description(ctx) }
-
-func (n lengthAtMost) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
-	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
-		return
-	}
-	if got := len(utf16.Encode([]rune(req.ConfigValue.ValueString()))); got > int(n) {
-		resp.Diagnostics.AddAttributeError(req.Path, "Text is too long",
-			fmt.Sprintf("Attribute %s %s, got %d.", req.Path, n.Description(ctx), got))
-	}
-}
 
 // notInPaths are characters that n8n refuses because people cannot see them.
 var notInPaths = regexp.MustCompile(`[\x00-\x1f\x7f\\\x{200b}\x{200e}\x{200f}\x{202a}-\x{202e}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{feff}]|^[A-Za-z]:`)

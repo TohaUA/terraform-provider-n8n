@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,10 +76,6 @@ func remoteReferences(t *testing.T, want ...string) resource.TestCheckFunc {
 		}
 		return nil
 	})
-}
-
-func inPlace(address string) resource.ConfigPlanChecks {
-	return resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate)}}
 }
 
 func TestAccSkill_basic(t *testing.T) {
@@ -217,7 +212,7 @@ func TestAccSkill_binaryReference(t *testing.T) {
 		resource.TestStep{Config: binary, Check: remoteReferences(t, "logo.bin=AP8Q,true")},
 		resource.TestStep{Config: binary, ConfigPlanChecks: emptyPlan()},
 		resource.TestStep{ResourceName: skl, ImportState: true, ImportStateVerify: true},
-		resource.TestStep{Config: text, ConfigPlanChecks: inPlace(skl), Check: remoteReferences(t, "logo.bin=AP8Q,false")},
+		resource.TestStep{Config: text, ConfigPlanChecks: expectUpdate(skl), Check: remoteReferences(t, "logo.bin=AP8Q,false")},
 		resource.TestStep{Config: text, ConfigPlanChecks: emptyPlan()},
 	)
 }
@@ -240,10 +235,10 @@ func TestAccSkill_move(t *testing.T) {
 	instance, project := table+skillConfig(name, `"x"`, instanceWide), table+skillConfig(name, `"x"`, ofProject)
 	skillTest(t,
 		resource.TestStep{Config: instance, ConfigStateChecks: id(), Check: scope("instance", false)},
-		resource.TestStep{Config: project, ConfigPlanChecks: inPlace(skl), ConfigStateChecks: id(), Check: scope("project", true)},
+		resource.TestStep{Config: project, ConfigPlanChecks: expectUpdate(skl), ConfigStateChecks: id(), Check: scope("project", true)},
 		resource.TestStep{Config: project, ConfigPlanChecks: emptyPlan()},
 		resource.TestStep{ResourceName: skl, ImportState: true, ImportStateVerify: true},
-		resource.TestStep{Config: instance, ConfigPlanChecks: inPlace(skl), ConfigStateChecks: id(), Check: scope("instance", false)},
+		resource.TestStep{Config: instance, ConfigPlanChecks: expectUpdate(skl), ConfigStateChecks: id(), Check: scope("instance", false)},
 	)
 }
 
@@ -302,30 +297,6 @@ func TestAccSkill_invalid(t *testing.T) {
 	skillTest(t, steps...)
 }
 
-// callAPI is for objects that have no client yet.
-func callAPI(method, path, body string) (map[string]any, error) {
-	req, err := http.NewRequest(method, os.Getenv("N8N_BASE_URL")+"/api/v1"+path, strings.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("X-N8N-API-KEY", os.Getenv("N8N_API_KEY"))
-	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode >= 300 {
-		return nil, fmt.Errorf("%s %s: %d %s", method, path, res.StatusCode, b)
-	}
-	var out map[string]any
-	return out, json.Unmarshal(b, &out)
-}
-
 func TestAccSkill_usedByAgent(t *testing.T) {
 	agent := randName()
 	var agentID string
@@ -333,7 +304,7 @@ func TestAccSkill_usedByAgent(t *testing.T) {
 		if agentID == "" {
 			return
 		}
-		if _, err := callAPI(http.MethodDelete, "/agents/"+agentID, ""); err != nil {
+		if err := testAccClient(t).DeleteAgent(context.Background(), agentID); err != nil {
 			t.Error(err)
 		}
 		agentID = ""
@@ -343,12 +314,11 @@ func TestAccSkill_usedByAgent(t *testing.T) {
 	skillTest(t,
 		resource.TestStep{
 			Config: cfg,
-			Check: withSkill(t, func(_ context.Context, _ *client.Client, s *client.Skill) error {
-				created, err := callAPI(http.MethodPost, "/agents", fmt.Sprintf(
-					`{"name":%[1]q,"config":{"name":%[1]q,"model":"","instructions":"x","skills":[{"type":"skill","id":%[2]q}]}}`, agent, s.ID))
-				if err == nil {
-					agentID, _ = created["id"].(string)
-				}
+			Check: withSkill(t, func(ctx context.Context, c *client.Client, s *client.Skill) error {
+				created, err := c.CreateAgent(ctx, client.AgentCreate{Name: agent, Config: map[string]any{
+					"name": agent, "model": "", "instructions": "x", "skills": []any{map[string]any{"type": "skill", "id": s.ID}},
+				}})
+				agentID = created.ID
 				return err
 			}),
 		},
@@ -403,12 +373,12 @@ func TestAccSkill_synced(t *testing.T) {
 func TestAccSkill_conflict(t *testing.T) {
 	name := randName()
 	var id string
-	edit := planCheckFunc(func() error {
+	edit := planCheckFunc(func(ctx context.Context) error {
 		c := testAccClient(t)
-		s, err := c.GetSkill(context.Background(), id)
+		s, err := c.GetSkill(ctx, id)
 		if err == nil {
 			s.Instructions = "theirs"
-			_, err = c.UpdateSkill(context.Background(), id, *s)
+			_, err = c.UpdateSkill(ctx, id, *s)
 		}
 		return err
 	})
@@ -437,12 +407,6 @@ func TestAccSkill_conflict(t *testing.T) {
 		},
 		resource.TestStep{Config: skillConfig(name, `"mine"`, instanceWide)},
 	)
-}
-
-type planCheckFunc func() error
-
-func (f planCheckFunc) CheckPlan(_ context.Context, _ plancheck.CheckPlanRequest, resp *plancheck.CheckPlanResponse) {
-	resp.Error = f()
 }
 
 func TestAccSkill_disappears(t *testing.T) {

@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -77,6 +76,13 @@ func withAgent(t *testing.T, f func(context.Context, *client.Client, *client.Age
 	}
 }
 
+func rememberAgent(t *testing.T, id *string) resource.TestCheckFunc {
+	return withAgent(t, func(_ context.Context, _ *client.Client, a *client.Agent) error {
+		*id = a.ID
+		return nil
+	})
+}
+
 // editAgent changes the agent as a person would in the editor.
 func editAgent(t *testing.T, change map[string]any) resource.TestCheckFunc {
 	return withAgent(t, func(ctx context.Context, c *client.Client, a *client.Agent) error {
@@ -119,10 +125,6 @@ func agentTest(t *testing.T, steps ...resource.TestStep) {
 		}),
 		Steps: steps,
 	})
-}
-
-func expectUpdate(address string) resource.ConfigPlanChecks {
-	return resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate)}}
 }
 
 func TestAccAgent_basic(t *testing.T) {
@@ -292,16 +294,17 @@ func TestAccAgent_toolAddedInUI(t *testing.T) {
 // the update would remove it.
 func TestAccAgent_changedAfterPlan(t *testing.T) {
 	name := randName()
+	var id string
 	edit := planCheckFunc(func(ctx context.Context) error {
 		c := testAccClient(t)
-		a, err := agentByName(ctx, name)
+		a, err := c.GetAgent(ctx, id)
 		if err != nil {
 			return err
 		}
 		return changeAgent(ctx, c, a, map[string]any{"mcpServers": []any{map[string]any{"name": "m", "url": "https://example.com"}}})
 	})
 	agentTest(t,
-		resource.TestStep{Config: agentConfig(name, draftAgent, "")},
+		resource.TestStep{Config: agentConfig(name, draftAgent, ""), Check: rememberAgent(t, &id)},
 		resource.TestStep{
 			Config:           agentConfig(name, "model = \"\"\ninstructions = \"new\"", ""),
 			ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{edit}},
@@ -309,7 +312,7 @@ func TestAccAgent_changedAfterPlan(t *testing.T) {
 		},
 		resource.TestStep{
 			PreConfig: func() {
-				a, err := agentByName(context.Background(), name)
+				a, err := testAccClient(t).GetAgent(context.Background(), id)
 				if err != nil || a.Config["instructions"] != "hi" || len(a.Config["mcpServers"].([]any)) != 1 {
 					t.Errorf("the agent was overwritten: %+v, %v", a, err)
 				}
@@ -319,18 +322,13 @@ func TestAccAgent_changedAfterPlan(t *testing.T) {
 	)
 }
 
-type planCheckFunc func(context.Context) error
-
-func (f planCheckFunc) CheckPlan(ctx context.Context, _ plancheck.CheckPlanRequest, resp *plancheck.CheckPlanResponse) {
-	resp.Error = f(ctx)
-}
-
 func TestAccAgent_conflict(t *testing.T) {
 	name := randName()
+	var id string
 	var edited atomic.Bool
 	provider := interceptingProxy(t, func(_ http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodPut && edited.CompareAndSwap(false, true) {
-			a, err := agentByName(context.Background(), name)
+			a, err := testAccClient(t).GetAgent(context.Background(), id)
 			if err == nil {
 				err = changeAgent(context.Background(), testAccClient(t), a, map[string]any{"instructions": "theirs"})
 			}
@@ -341,14 +339,14 @@ func TestAccAgent_conflict(t *testing.T) {
 		return false
 	})
 	agentTest(t,
-		resource.TestStep{Config: provider + agentConfig(name, draftAgent, "")},
+		resource.TestStep{Config: provider + agentConfig(name, draftAgent, ""), Check: rememberAgent(t, &id)},
 		resource.TestStep{
 			Config:      provider + agentConfig(name, "model = \"\"\ninstructions = \"mine\"", ""),
 			ExpectError: regexp.MustCompile(`nothing\s+was\s+overwritten`),
 		},
 		resource.TestStep{
 			PreConfig: func() {
-				if a, err := agentByName(context.Background(), name); err != nil || a.Config["instructions"] != "theirs" {
+				if a, err := testAccClient(t).GetAgent(context.Background(), id); err != nil || a.Config["instructions"] != "theirs" {
 					t.Errorf("the agent was overwritten: %+v, %v", a, err)
 				}
 			},
@@ -358,72 +356,19 @@ func TestAccAgent_conflict(t *testing.T) {
 	)
 }
 
-// callAPI is for requests that the client does not have.
-func callAPI(ctx context.Context, method, path string, in, out any) error {
-	b, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, method, os.Getenv("N8N_BASE_URL")+"/api/v1"+path, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("X-N8N-API-KEY", os.Getenv("N8N_API_KEY"))
-	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("%s %s: %s", method, path, res.Status)
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(res.Body).Decode(out)
-}
-
-func agentByName(ctx context.Context, name string) (*client.Agent, error) {
-	path := "/agents?limit=250"
-	for {
-		var page struct {
-			Data       []client.Agent `json:"data"`
-			NextCursor string         `json:"nextCursor"`
-		}
-		// A GET must not have a body, but n8n ignores one.
-		if err := callAPI(ctx, http.MethodGet, path, nil, &page); err != nil {
-			return nil, err
-		}
-		for _, a := range page.Data {
-			if a.Name == name {
-				var out client.Agent
-				return &out, callAPI(ctx, http.MethodGet, "/agents/"+a.ID, nil, &out)
-			}
-		}
-		if page.NextCursor == "" {
-			return nil, errors.New("no agent named " + name)
-		}
-		path = "/agents?limit=250&cursor=" + page.NextCursor
-	}
-}
-
 func testSkill(t *testing.T, name string) string {
 	t.Helper()
 	if os.Getenv("TF_ACC") == "" {
 		t.Skip("acceptance test")
 	}
-	testAccPreCheck(t)
-	var skill struct {
-		ID string `json:"id"`
-	}
-	in := map[string]any{"name": name, "description": "d", "instructions": "i", "scope": "instance"}
-	if err := callAPI(context.Background(), http.MethodPost, "/skills", in, &skill); err != nil {
+	c := testAccClient(t)
+	skill, err := c.CreateSkill(context.Background(), client.Skill{Name: name, Description: "d", Instructions: "i", Scope: scopeInstance})
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		// n8n refuses this while an agent still uses the skill.
-		if err := callAPI(context.Background(), http.MethodDelete, "/skills/"+skill.ID, nil, nil); err != nil {
+		if err := c.DeleteSkill(context.Background(), skill.ID); err != nil {
 			t.Error(err)
 		}
 	})
@@ -449,6 +394,86 @@ func TestAccAgent_withSkill(t *testing.T) {
 		resource.TestStep{Config: agentConfig(name, draftAgent, ""), Check: agentHas(t, map[string]string{"skills": `[]`})},
 		resource.TestStep{Config: skills(a), Check: agentHas(t, map[string]string{"skills": fmt.Sprintf(`[{"id":%q,"type":"skill"}]`, a)})},
 	)
+}
+
+// everythingGone is for configurations with resources of several types.
+func everythingGone(t *testing.T) resource.TestCheckFunc {
+	return resource.ComposeTestCheckFunc(
+		checkDestroyed("n8n_agent", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetAgent(ctx, rs.ID)
+			return err
+		}),
+		checkDestroyed("n8n_skill", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetSkill(ctx, rs.ID)
+			return err
+		}),
+		checkDestroyed("n8n_credential", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetCredential(ctx, rs.ID)
+			return err
+		}),
+	)
+}
+
+// n8n refuses to delete a skill in use, so the order of a destroy matters.
+func TestAccAgent_withSkillAndCredential(t *testing.T) {
+	name := randName()
+	config := func(instructions string) string {
+		return modelCredential(name) + skillConfig(name, fmt.Sprintf("%q", instructions), instanceWide) +
+			agentConfig(name, liveAgent+"instructions = \"hi\"\nskills = [{ type = \"skill\", id = n8n_skill.s.id }]", "published = true")
+	}
+	uses := func(s *terraform.State) error {
+		skill, errSkill := resourceID(s, skl)
+		credential, errCredential := resourceID(s, "n8n_credential.model")
+		if err := errors.Join(errSkill, errCredential); err != nil {
+			return err
+		}
+		return resource.ComposeTestCheckFunc(
+			agentHas(t, map[string]string{
+				"credential": fmt.Sprintf("%q", credential),
+				"skills":     fmt.Sprintf(`[{"id":%q,"type":"skill"}]`, skill),
+			}),
+			withAgent(t, func(_ context.Context, _ *client.Client, a *client.Agent) error {
+				if a.ActiveVersionID == "" || a.ActiveVersionID != a.VersionID {
+					return fmt.Errorf("the agent is not live: activeVersionId = %q, versionId = %q", a.ActiveVersionID, a.VersionID)
+				}
+				return nil
+			}),
+		)(s)
+	}
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccFactories,
+		CheckDestroy:             everythingGone(t),
+		Steps: []resource.TestStep{
+			{Config: config("one"), Check: uses},
+			{Config: config("one"), ConfigPlanChecks: emptyPlan()},
+			// The agent refers to the skill only by ID, so it does not change.
+			{Config: config("two"), Check: uses},
+			{Config: config("two"), ConfigPlanChecks: emptyPlan()},
+		},
+	})
+}
+
+// Terraform deletes the skill before it updates the agent, unless told otherwise.
+func TestAccAgent_skillRemovedTogether(t *testing.T) {
+	name := randName()
+	with := func(lifecycle string) string {
+		return skillConfig(name, `"x"`, instanceWide+"\n"+lifecycle) +
+			agentConfig(name, draftAgent+"skills = [{ type = \"skill\", id = n8n_skill.s.id }]", "")
+	}
+	without := agentConfig(name, draftAgent, "")
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccFactories,
+		CheckDestroy:             everythingGone(t),
+		Steps: []resource.TestStep{
+			{Config: with("")},
+			{Config: without, ExpectError: regexp.MustCompile(`(?s)used\s+by.*create_before_destroy`)},
+			{Config: with("lifecycle { create_before_destroy = true }")},
+			{Config: without, Check: agentHas(t, map[string]string{"skills": `[]`})},
+			{Config: without, ConfigPlanChecks: emptyPlan()},
+		},
+	})
 }
 
 // n8n saves the agent without the reference and reports success.
@@ -630,25 +655,16 @@ func warnings(diags diag.Diagnostics) string {
 	return strings.Join(out, "\n")
 }
 
-func agentPlan(t *testing.T, r fwresource.Resource, m agentModel) tfsdk.Plan {
-	t.Helper()
-	plan := tfsdk.Plan{Schema: schemaOf(r), Raw: tftypes.NewValue(schemaOf(r).Type().TerraformType(context.Background()), nil)}
-	if diags := plan.Set(context.Background(), m); diags.HasError() {
-		t.Fatal(diags)
-	}
-	return plan
-}
-
 func TestAgent_unknownKeyWarns(t *testing.T) {
 	ctx := context.Background()
 	c, calls := fakeServer(t, map[string]string{
 		"POST /agents": `{"id":"A","name":"a","projectId":"P","configHash":"h","config":{"name":"a","model":"","instructions":"hi","config":{}}}`,
 	})
 	r := &agentResource{client: c}
-	plan := agentPlan(t, r, agentModel{
+	plan := tfsdk.Plan(configOnly(t, r, agentModel{
 		Config:         types.StringValue(`{"name":"a","model":"","instructions":"hi","nope":1,"config":{"zip":2}}`),
 		AvailableInMCP: types.BoolUnknown(), ProjectID: types.StringUnknown(),
-	})
+	}))
 	resp := fwresource.CreateResponse{State: tfsdk.State{Schema: plan.Schema, Raw: tftypes.NewValue(plan.Schema.Type().TerraformType(ctx), nil)}}
 	newPrivate(&resp.Private)
 	r.Create(ctx, fwresource.CreateRequest{Plan: plan}, &resp)
@@ -683,8 +699,8 @@ func TestAgent_warnsAboutRemovingWhatOthersAdded(t *testing.T) {
 			if diags := saveAgentCopy(ctx, req.Private, agentCopy{Found: tc.found}); diags.HasError() {
 				t.Fatal(diags)
 			}
-			req.State = tfsdk.State(agentPlan(t, r, agentModel{Config: types.StringValue(withTool)}))
-			req.Plan = agentPlan(t, r, agentModel{Config: types.StringValue(tc.after)})
+			req.State = tfsdk.State(configOnly(t, r, agentModel{Config: types.StringValue(withTool)}))
+			req.Plan = tfsdk.Plan(configOnly(t, r, agentModel{Config: types.StringValue(tc.after)}))
 			resp := fwresource.ModifyPlanResponse{Plan: req.Plan}
 			r.ModifyPlan(ctx, req, &resp)
 			if resp.Diagnostics.HasError() {
@@ -701,9 +717,9 @@ func TestAgent_warnsAboutRemovingWhatOthersAdded(t *testing.T) {
 func TestAgent_isCreatedInTheConfiguredProject(t *testing.T) {
 	c, calls := fakeServer(t, map[string]string{"POST /agents": `{"id":"A","name":"a","projectId":"P"}`})
 	r := &agentResource{client: c}
-	plan := agentPlan(t, r, agentModel{
+	plan := tfsdk.Plan(configOnly(t, r, agentModel{
 		Config: types.StringValue(`{"name":"a","model":"","instructions":"hi"}`), ProjectID: types.StringValue("P"),
-	})
+	}))
 	resp := fwresource.CreateResponse{State: tfsdk.State{Schema: plan.Schema}}
 	newPrivate(&resp.Private)
 	r.Create(context.Background(), fwresource.CreateRequest{Plan: plan}, &resp)

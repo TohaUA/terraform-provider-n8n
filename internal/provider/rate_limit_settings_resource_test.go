@@ -100,16 +100,6 @@ func TestAccRateLimitSettings_invalid(t *testing.T) {
 const defaultRateLimits = `"enabled":false,"globalReadLimit":1200,"globalReadWindowSeconds":60,"globalWriteLimit":600,"globalWriteWindowSeconds":60,` +
 	`"endpointReadLimit":1000,"endpointReadWindowSeconds":60,"endpointWriteLimit":500,"endpointWriteWindowSeconds":60`
 
-// configOnly turns a model that holds just the configured values into a config.
-func configOnly(t *testing.T, r fwresource.Resource, model any) tfsdk.Config {
-	t.Helper()
-	s := tfsdk.State{Schema: schemaOf(r)}
-	if diags := s.Set(context.Background(), model); diags.HasError() {
-		t.Fatal(diags)
-	}
-	return tfsdk.Config(s)
-}
-
 func planRateLimits(t *testing.T, envManaged string, cfg rateLimitModel) fwresource.ModifyPlanResponse {
 	t.Helper()
 	c, _ := fakeServer(t, map[string]string{"GET /settings/rate-limits": `{` + defaultRateLimits + `,"envManagedFields":[` + envManaged + `]}`})

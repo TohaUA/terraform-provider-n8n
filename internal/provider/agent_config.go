@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
@@ -25,7 +24,7 @@ func decodeConfig(s string) (map[string]any, error) {
 		return nil, err
 	}
 	name, _ := doc["name"].(string)
-	if n := utf8.RuneCountInString(name); n < 1 || n > 128 {
+	if n := textLength(name); n < 1 || n > 128 {
 		return nil, errors.New(`"name" is required and must be a text of 1 to 128 characters`)
 	}
 	if _, ok := doc["model"].(string); !ok {

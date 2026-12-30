@@ -86,7 +86,7 @@ func TestAccAIPreference_basic(t *testing.T) {
 				resource.TestStep{Config: cfg(first), ConfigPlanChecks: emptyPlan()},
 				resource.TestStep{
 					Config:            cfg(second),
-					ConfigPlanChecks:  inPlace(pref),
+					ConfigPlanChecks:  expectUpdate(pref),
 					ConfigStateChecks: []statecheck.StateCheck{sameID.AddStateValue(pref, tfjsonpath.New("id"))},
 					Check: withPreference(t, func(_ context.Context, _ *client.Client, p *client.AIPreference) error {
 						if p.Content != second || p.Scope != name {

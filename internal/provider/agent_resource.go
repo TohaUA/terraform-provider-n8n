@@ -45,7 +45,8 @@ func (r *agentResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "An AI agent.\n\n" +
 			"The plan shows everything that somebody changes or adds in n8n, such as a tool, a skill or a channel. " +
-			"Applying it removes what `config` does not have, so copy additions that you want to keep into `config` first.",
+			"Applying it removes what `config` does not have, so copy additions that you want to keep into `config` first.\n\n" +
+			"To get the JSON of an agent that was built in n8n, import it and run `terraform state show`.",
 		Attributes: map[string]schema.Attribute{
 			"id": idAttribute(),
 			"name": schema.StringAttribute{

@@ -112,9 +112,10 @@ func (r *otelSettingsResource) Schema(_ context.Context, _ resource.SchemaReques
 				Optional:  true,
 				WriteOnly: true,
 				Sensitive: true,
-				MarkdownDescription: "Headers for the collector, such as `authorization=Bearer abc,x-tenant=acme`. A value cannot contain a comma. " +
+				MarkdownDescription: "Headers for the collector, such as `authorization=Bearer abc,x-tenant=acme`. A value cannot contain a comma: " +
+					"n8n reads what follows it as the next header, whose name is not secret. " +
 					"The values are write-only: they never reach the plan or the state. The names do, in `exporter_header_names`. " +
-					"n8n does not return the values, so a value that is changed outside Terraform cannot be detected.\n\n" +
+					"n8n does not return the values, so a value that is changed outside Terraform cannot be detected. " +
 					"All headers are sent when the resource is created and whenever `exporter_headers_wo_version` changes. " +
 					"With the same version, only a header that n8n does not have is sent. " +
 					"Headers that are not listed here are removed. Set this to `\"\"` to remove all, or leave it out to keep what n8n has.",

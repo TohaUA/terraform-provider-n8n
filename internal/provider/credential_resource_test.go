@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -76,7 +77,7 @@ func TestAccCredential_basic(t *testing.T) {
 }
 
 func TestAccCredential_dataIsSentOnlyOnVersionChange(t *testing.T) {
-	provider, patches := recordingProxy(t)
+	provider, patches := recordingProxy(t, http.MethodPatch)
 	name := randName()
 	credentialTest(t,
 		resource.TestStep{Config: provider + credentialConfig(name, "one", 1, "")},

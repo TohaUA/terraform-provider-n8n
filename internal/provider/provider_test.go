@@ -10,9 +10,11 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/tohaua/terraform-provider-n8n/internal/client"
@@ -63,6 +65,26 @@ func schemaOf(r fwresource.Resource) schema.Schema {
 	var resp fwresource.SchemaResponse
 	r.Schema(context.Background(), fwresource.SchemaRequest{}, &resp)
 	return resp.Schema
+}
+
+func expectUpdate(address string) resource.ConfigPlanChecks {
+	return resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate)}}
+}
+
+type planCheckFunc func(context.Context) error
+
+func (f planCheckFunc) CheckPlan(ctx context.Context, _ plancheck.CheckPlanRequest, resp *plancheck.CheckPlanResponse) {
+	resp.Error = f(ctx)
+}
+
+// configOnly turns a model that holds just the configured values into a config.
+func configOnly(t *testing.T, r fwresource.Resource, model any) tfsdk.Config {
+	t.Helper()
+	s := tfsdk.State{Schema: schemaOf(r)}
+	if diags := s.Set(context.Background(), model); diags.HasError() {
+		t.Fatal(diags)
+	}
+	return tfsdk.Config(s)
 }
 
 func TestProvider_Schema(t *testing.T) {
