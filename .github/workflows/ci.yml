@@ -86,3 +86,26 @@ jobs:
           go test -timeout 15m ./internal/provider
       - if: failure()
         run: docker compose logs --tail 200
+
+  # The one check for branch protection to require, so that a change of the matrix
+  # does not change the settings. GitHub counts a skipped required check as
+  # passed, so this job always runs, and fails if a job above was skipped.
+  #
+  # Before main requires it: semantic-release pushes a new commit to main, which
+  # cannot have this check yet. Without a bypass for it, no release is possible.
+  ci-passed:
+    name: CI passed
+    needs: [check, acceptance]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require that every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
