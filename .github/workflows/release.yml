@@ -1,7 +1,8 @@
 # semantic-release picks the version and tags it without access to the GPG key.
 # goreleaser then builds, signs and publishes that tag.
 #
-# Started by hand, so that every release is a decision. Needs the secrets
+# Started by hand, so that every release is a decision, and only for a commit
+# that passed CI on main. Needs the secrets
 # TERRAFORM_GPG_SIGNING_KEY and TERRAFORM_GPG_SIGN_KEY_PW. Without a v0.0.0 tag
 # to count from, semantic-release would name the first release 1.0.0.
 name: Release
@@ -20,6 +21,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     timeout-minutes: 15
     outputs:
@@ -27,6 +29,16 @@ jobs:
       new_release_git_tag: ${{ steps.release.outputs.new_release_git_tag }}
       new_release_notes: ${{ steps.release.outputs.new_release_notes }}
     steps:
+      - name: Require a successful CI run for this commit
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&status=success&head_sha=$GITHUB_SHA" --jq .total_count)"
+          if ! [ "$passed" -ge 1 ]; then
+            echo "::error::CI has not passed for $GITHUB_SHA. Wait for it or run it again, then start the release again."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

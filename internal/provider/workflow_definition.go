@@ -118,7 +118,7 @@ func reconcileDefinition(prior string, remote map[string]any) (string, error) {
 			return !ok
 		})
 		configured["settings"] = settings
-		if jsonsubset.Contains(remote, configured) && !editedByAdding(remote, configured) {
+		if jsonsubset.ContainsRounded(remote, configured) && !editedByAdding(remote, configured) {
 			return prior, nil
 		}
 	}
@@ -135,7 +135,7 @@ func reconcileDefinition(prior string, remote map[string]any) (string, error) {
 // editedByAdding finds the additions that people make and n8n does not: new
 // connections and disabled nodes. It expects a remote that contains configured.
 func editedByAdding(remote, configured map[string]any) bool {
-	if !jsonsubset.Contains(configured["connections"], remote["connections"]) {
+	if !jsonsubset.ContainsRounded(configured["connections"], remote["connections"]) {
 		return true
 	}
 	nodes, _ := remote["nodes"].([]any)
@@ -193,6 +193,51 @@ func uniqueByName(nodes []any) map[string]map[string]any {
 		out[name] = node
 	}
 	return out
+}
+
+// renamedNodes names the nodes that carryNodeIDs loses track of: gone from the
+// definition while a new one without an ID appears. The old one may have an ID
+// that n8n generated, which the state holds after an import or an edit in n8n.
+func renamedNodes(old, updated []any) []string {
+	before, after := nodeNames(old), nodeNames(updated)
+	added := slices.ContainsFunc(updated, func(n any) bool {
+		name, hasID := nodeIdentity(n)
+		return name != "" && !hasID && !before[name]
+	})
+	if !added {
+		return nil
+	}
+	kept := map[any]bool{}
+	for _, n := range updated {
+		if node, _ := n.(map[string]any); node["id"] != nil {
+			kept[node["id"]] = true
+		}
+	}
+	var out []string
+	for _, n := range old {
+		name, _ := nodeIdentity(n)
+		node, _ := n.(map[string]any)
+		if name != "" && !kept[node["id"]] && !after[name] && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func nodeNames(nodes []any) map[string]bool {
+	out := map[string]bool{}
+	for _, n := range nodes {
+		name, _ := nodeIdentity(n)
+		out[name] = true
+	}
+	return out
+}
+
+func nodeIdentity(n any) (name string, hasID bool) {
+	node, _ := n.(map[string]any)
+	name, _ = node["name"].(string)
+	_, hasID = node["id"]
+	return name, hasID
 }
 
 func removedSettings(old, updated map[string]any) []string {

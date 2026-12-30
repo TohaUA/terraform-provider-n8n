@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -8,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"github.com/tohaua/terraform-provider-n8n/internal/client"
 )
@@ -102,6 +106,66 @@ func TestCarryNodeIDs(t *testing.T) {
 	}
 }
 
+func TestRenamedNodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		old, updated string
+		want         []string
+	}{
+		"unchanged":                   {`[{"name":"A"}]`, `[{"name":"A"}]`, nil},
+		"renamed":                     {`[{"name":"A"},{"name":"B"}]`, `[{"name":"A"},{"name":"C"}]`, []string{"B"}},
+		"two renamed":                 {`[{"name":"B"},{"name":"A"}]`, `[{"name":"C"},{"name":"D"}]`, []string{"B", "A"}},
+		"renamed and moved":           {`[{"name":"A"},{"name":"B"}]`, `[{"name":"C"},{"name":"A"}]`, []string{"B"}},
+		"reordered":                   {`[{"name":"A"},{"name":"B"}]`, `[{"name":"B"},{"name":"A"}]`, nil},
+		"only added":                  {`[{"name":"A"}]`, `[{"name":"A"},{"name":"B"}]`, nil},
+		"only removed":                {`[{"name":"A"},{"name":"B"}]`, `[{"name":"A"}]`, nil},
+		"only the old one has an id":  {`[{"name":"A","id":"1"}]`, `[{"name":"B"}]`, []string{"A"}},
+		"id kept":                     {`[{"name":"A","id":"1"}]`, `[{"name":"B","id":"1"},{"name":"C"}]`, nil},
+		"new node has an id":          {`[{"name":"A"}]`, `[{"name":"B","id":"1"}]`, nil},
+		"id added under the old name": {`[{"name":"A"}]`, `[{"name":"A","id":"1"},{"name":"B"}]`, nil},
+		"twins renamed":               {`[{"name":"A"},{"name":"A"}]`, `[{"name":"B"},{"name":"C"}]`, []string{"A"}},
+		"one twin renamed":            {`[{"name":"A"},{"name":"A"}]`, `[{"name":"A"},{"name":"B"}]`, nil},
+		"nodes without a name":        {`[{}]`, `[{"type":"x"}]`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			nodes := func(s string) []any {
+				return mustDefinition(t, `{"connections":{},"nodes":`+s+`}`)["nodes"].([]any)
+			}
+			if got := renamedNodes(nodes(tc.old), nodes(tc.updated)); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The test framework cannot see warnings, so this calls ModifyPlan directly.
+func TestWorkflowModifyPlan_WarnsAboutRenamedNodes(t *testing.T) {
+	ctx := context.Background()
+	r := &workflowResource{}
+	s := schemaOf(r)
+	empty := tftypes.NewValue(s.Type().TerraformType(ctx), nil)
+	model := func(node string) workflowModel {
+		return workflowModel{
+			Definition: types.StringValue(`{"connections":{},"nodes":[{"name":"` + node + `"}]}`),
+			TagIDs:     types.SetNull(types.StringType),
+		}
+	}
+	for updated, want := range map[string]int{"Old hook": 0, "New hook": 1} {
+		state := tfsdk.State{Schema: s, Raw: empty}
+		plan := tfsdk.Plan{Schema: s, Raw: empty}
+		if diags := append(state.Set(ctx, model("Old hook")), plan.Set(ctx, model(updated))...); diags.HasError() {
+			t.Fatal(diags)
+		}
+		var resp resource.ModifyPlanResponse
+		r.ModifyPlan(ctx, resource.ModifyPlanRequest{State: state, Plan: plan}, &resp)
+		if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != want {
+			t.Fatalf("%s: got %v, want %d warnings", updated, resp.Diagnostics, want)
+		}
+		if want == 1 && !strings.Contains(resp.Diagnostics[0].Detail(), "Old hook") {
+			t.Errorf("the warning does not name the node: %s", resp.Diagnostics[0].Detail())
+		}
+	}
+}
+
 func TestReconcileDefinition(t *testing.T) {
 	prior := `{ "nodes": [{"name":"A","parameters":{"x":1}}], "connections": {}, "settings": {"timezone":"UTC","executionTimeout":-1} }`
 	for name, tc := range map[string]struct {
@@ -131,6 +195,24 @@ func TestReconcileDefinition(t *testing.T) {
 	got, err := reconcileDefinition("", mustDefinition(t, `{"nodes":[],"connections":{}}`))
 	if err != nil || got != `{"connections":{},"nodes":[],"settings":{}}` {
 		t.Errorf("without prior: %s, %v", got, err)
+	}
+}
+
+// n8n stores numbers as float64, so its copy of a larger one is not drift. A
+// change of that number in the configuration still is a change.
+func TestLargeNumbers(t *testing.T) {
+	definition := func(number string) string {
+		return `{"nodes":[{"name":"A","parameters":{"x":` + number + `}}],"connections":{"A":{"main":[[{"node":"A","type":"main","index":` + number + `}]]}}}`
+	}
+	prior := definition("9007199254740993")
+	if got, err := reconcileDefinition(prior, mustDefinition(t, definition("9007199254740992"))); err != nil || got != prior {
+		t.Errorf("rounding is reported as drift: %s, %v", got, err)
+	}
+	if got, err := reconcileDefinition(prior, mustDefinition(t, definition("9007199254740994"))); err != nil || got == prior {
+		t.Errorf("a real change is not reported (err = %v)", err)
+	}
+	if sameDefinition(prior, definition("9007199254740992")) {
+		t.Error("a change of the configuration is not planned")
 	}
 }
 

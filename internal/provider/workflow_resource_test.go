@@ -50,17 +50,10 @@ func workflowTest(t *testing.T, steps ...resource.TestStep) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
-		CheckDestroy: func(s *terraform.State) error {
-			for _, rs := range s.RootModule().Resources {
-				if rs.Type != "n8n_workflow" {
-					continue
-				}
-				if _, err := testAccClient(t).GetWorkflow(context.Background(), rs.Primary.ID); !client.IsNotFound(err) {
-					return fmt.Errorf("workflow %s still exists (err = %w)", rs.Primary.ID, err)
-				}
-			}
-			return nil
-		},
+		CheckDestroy: checkDestroyed("n8n_workflow", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetWorkflow(ctx, rs.ID)
+			return err
+		}),
 		Steps: steps,
 	})
 }
@@ -147,6 +140,14 @@ func TestAccWorkflow_uiExport(t *testing.T) {
 	workflowTest(t,
 		resource.TestStep{Config: workflowConfig(name, export, "")},
 		resource.TestStep{Config: workflowConfig(name, export, ""), ConfigPlanChecks: emptyPlan()},
+	)
+}
+
+func TestAccWorkflow_largeNumber(t *testing.T) {
+	cfg := workflowConfig(randName(), `{"nodes":[{"name":"Set","type":"n8n-nodes-base.set","typeVersion":3,"position":[0,0],"parameters":{"n":9007199254740993}}],"connections":{}}`, "")
+	workflowTest(t,
+		resource.TestStep{Config: cfg},
+		resource.TestStep{Config: cfg, ConfigPlanChecks: emptyPlan()},
 	)
 }
 
@@ -256,4 +257,16 @@ func TestAccWorkflow_invalidDefinition(t *testing.T) {
 		PlanOnly:    true,
 		ExpectError: regexp.MustCompile(`connections`),
 	})
+}
+
+func TestAccWorkflow_blankDescription(t *testing.T) {
+	var steps []resource.TestStep
+	for _, blank := range []string{`""`, `"  "`, `"\t\n"`, `"\u00a0"`} {
+		steps = append(steps, resource.TestStep{
+			Config:      workflowConfig(randName(), `{"nodes":[],"connections":{}}`, "description = "+blank),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`must\s+not\s+be\s+blank`),
+		})
+	}
+	workflowTest(t, steps...)
 }

@@ -13,8 +13,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
-
-	"github.com/tohaua/terraform-provider-n8n/internal/client"
 )
 
 const cred = "n8n_credential.c"
@@ -36,17 +34,10 @@ func credentialTest(t *testing.T, steps ...resource.TestStep) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
-		CheckDestroy: func(s *terraform.State) error {
-			for _, rs := range s.RootModule().Resources {
-				if rs.Type != "n8n_credential" {
-					continue
-				}
-				if _, err := testAccClient(t).GetCredential(context.Background(), rs.Primary.ID); !client.IsNotFound(err) {
-					return fmt.Errorf("credential %s still exists (err = %w)", rs.Primary.ID, err)
-				}
-			}
-			return nil
-		},
+		CheckDestroy: checkDestroyed("n8n_credential", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetCredential(ctx, rs.ID)
+			return err
+		}),
 		Steps: steps,
 	})
 }
@@ -127,6 +118,18 @@ func TestAccCredential_invalid(t *testing.T) {
 		resource.TestStep{Config: cfg("noSuchType", `{}`), ExpectError: regexp.MustCompile(`not a\s+known\s+type`)},
 		resource.TestStep{Config: cfg("httpBasicAuth", `[]`), PlanOnly: true, ExpectError: regexp.MustCompile(`JSON\s+object`)},
 	)
+}
+
+func TestAccCredential_blankDescription(t *testing.T) {
+	var steps []resource.TestStep
+	for _, blank := range []string{`""`, `"  "`, `"\t\n"`, `"\u00a0"`} {
+		steps = append(steps, resource.TestStep{
+			Config:      credentialConfig(randName(), "p", 1, "description = "+blank),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`must\s+not\s+be\s+blank`),
+		})
+	}
+	credentialTest(t, steps...)
 }
 
 func TestAccCredential_disappears(t *testing.T) {

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -49,6 +50,31 @@ func (r *tagResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 // back and the two would never match.
 func projectIDValidators() []validator.String {
 	return []validator.String{stringvalidator.LengthAtLeast(1), stringvalidator.NoneOf(client.PersonalProject)}
+}
+
+// notSpace is any character that n8n does not trim. It trims Unicode spaces too.
+const notSpace = `[^\s\v\p{Z}\x{FEFF}]`
+
+var (
+	surroundingSpace = regexp.MustCompile(`^[\s\v\p{Z}\x{FEFF}]+|[\s\v\p{Z}\x{FEFF}]+$`)
+	notBlankPattern  = regexp.MustCompile(notSpace)
+	trimmedPattern   = regexp.MustCompile(`(?s)^` + notSpace + `(.*` + notSpace + `)?$`)
+)
+
+// sameTrimmed reports whether n8n makes the same text of a and b by trimming it.
+func sameTrimmed(a, b string) bool {
+	return surroundingSpace.ReplaceAllString(a, "") == surroundingSpace.ReplaceAllString(b, "")
+}
+
+// notBlank is for text that n8n trims to nothing, which would be a change on
+// every plan.
+func notBlank() validator.String {
+	return stringvalidator.RegexMatches(notBlankPattern, "must not be blank; leave it out instead")
+}
+
+// trimmed is for names that n8n trims, which would be a change on every plan.
+func trimmed() validator.String {
+	return stringvalidator.RegexMatches(trimmedPattern, "must not start or end with a space")
 }
 
 func idAttribute() schema.StringAttribute {

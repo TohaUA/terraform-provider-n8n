@@ -145,9 +145,11 @@ ID from another resource's `project_id`. Changing it:
 - `name`.
 
 ### `n8n_user`
-- `email`, `role` (computed only), `transfer_to_project_id` (used on delete).
-- Users are always invited as `global:member`. Inviting an admin and changing a role both need
-  a licence, so neither is configurable.
+- `email`, `role`, `transfer_to_project_id` (used on delete).
+- `role` is `global:member` (default) or `global:chatUser`; both can be invited for free. Inviting
+  an admin and changing a role need a licence, so changing `role` is a plan-time error **(call)**.
+- Inviting an email that already has an account changes nothing in n8n and may return the existing
+  user. Create therefore looks the email up first and fails with a hint to import **(call)**.
 - Changing `email` is a plan-time error, not a replacement, because deleting a user also
   deletes their workflows and credentials.
 - Deleting without `transfer_to_project_id` gives a plan-time warning.
@@ -162,6 +164,7 @@ ID from another resource's `project_id`. Changing it:
 ### `n8n_data_table`
 - `name`, `project_id`, `columns`: ordered list of `name` and `type`
   (`string`, `number`, `boolean`, `date`).
+- n8n cannot move a table to another project: changing `project_id` is a plan-time error.
 - Columns are matched by name. Adding, removing and reordering happen in place.
 - Removing a column, or changing its type (drop and re-add), loses its data and gives a
   plan-time warning. A rename looks like remove plus add, and docs say so.
@@ -172,7 +175,9 @@ ID from another resource's `project_id`. Changing it:
 
 ### `n8n_community_package`
 - `name` (forces replacement), `version` (exact semver; dist-tags such as `latest` are
-  rejected because they always drift).
+  rejected because they always drift). Changing it up or down happens in place.
+- By default n8n installs only packages and versions that it has verified. The error for others
+  names `N8N_UNVERIFIED_PACKAGES_ENABLED`.
 - Import by name.
 
 ### `n8n_agent`

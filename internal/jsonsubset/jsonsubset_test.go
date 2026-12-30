@@ -40,6 +40,36 @@ func TestContainsJSON(t *testing.T) {
 	}
 }
 
+func TestContainsRounded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		remote, configured string
+		want               bool
+	}{
+		"rounded integer":         {`{"a":[{"b":9007199254740992}]}`, `{"a":[{"b":9007199254740993}]}`, true},
+		"rounded fraction":        {`0.12345678901234568`, `0.12345678901234567890`, true},
+		"next float":              {`9007199254740994`, `9007199254740993`, false},
+		"ordinary change":         {`1`, `2`, false},
+		"too large for a float":   {`1e400`, `1e401`, false},
+		"number and string":       {`"9007199254740992"`, `9007199254740993`, false},
+		"added key":               {`{"a":9007199254740992,"b":1}`, `{"a":9007199254740993}`, true},
+		"key missing from remote": {`{}`, `{"a":9007199254740993}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			remote, err := Decode(tc.remote)
+			if err != nil {
+				t.Fatal(err)
+			}
+			configured, err := Decode(tc.configured)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ContainsRounded(remote, configured); got != tc.want {
+				t.Errorf("ContainsRounded(%s, %s) = %v, want %v", tc.remote, tc.configured, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestContainsJSON_InvalidInput(t *testing.T) {
 	for _, in := range []string{``, `{`, `{} {}`, `nope`} {
 		if _, err := ContainsJSON(in, `{}`); err == nil {

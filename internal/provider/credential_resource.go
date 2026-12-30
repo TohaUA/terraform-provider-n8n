@@ -56,7 +56,7 @@ func (r *credentialResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"description": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Description, up to 512 characters.",
-				Validators:          []validator.String{stringvalidator.UTF8LengthBetween(1, 512)},
+				Validators:          []validator.String{notBlank(), stringvalidator.UTF8LengthAtMost(512)},
 			},
 			"data_wo": schema.StringAttribute{
 				Required:  true,
@@ -167,7 +167,9 @@ func (r *credentialResource) Read(ctx context.Context, req resource.ReadRequest,
 	}
 	state.Name = types.StringValue(found.Name)
 	state.Type = types.StringValue(found.Type)
-	state.Description = stringOrNull(found.Description)
+	if state.Description.IsNull() || !sameTrimmed(state.Description.ValueString(), found.Description) {
+		state.Description = stringOrNull(found.Description)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
