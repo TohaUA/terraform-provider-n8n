@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -8,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"github.com/tohaua/terraform-provider-n8n/internal/client"
 )
@@ -99,6 +103,66 @@ func TestCarryNodeIDs(t *testing.T) {
 	}
 	if _, changed := configured[0].(map[string]any)["id"]; changed {
 		t.Error("carryNodeIDs changed its input")
+	}
+}
+
+func TestRenamedNodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		old, updated string
+		want         []string
+	}{
+		"unchanged":                   {`[{"name":"A"}]`, `[{"name":"A"}]`, nil},
+		"renamed":                     {`[{"name":"A"},{"name":"B"}]`, `[{"name":"A"},{"name":"C"}]`, []string{"B"}},
+		"two renamed":                 {`[{"name":"B"},{"name":"A"}]`, `[{"name":"C"},{"name":"D"}]`, []string{"B", "A"}},
+		"renamed and moved":           {`[{"name":"A"},{"name":"B"}]`, `[{"name":"C"},{"name":"A"}]`, []string{"B"}},
+		"reordered":                   {`[{"name":"A"},{"name":"B"}]`, `[{"name":"B"},{"name":"A"}]`, nil},
+		"only added":                  {`[{"name":"A"}]`, `[{"name":"A"},{"name":"B"}]`, nil},
+		"only removed":                {`[{"name":"A"},{"name":"B"}]`, `[{"name":"A"}]`, nil},
+		"old node has an id":          {`[{"name":"A","id":"1"}]`, `[{"name":"B"}]`, nil},
+		"new node has an id":          {`[{"name":"A"}]`, `[{"name":"B","id":"1"}]`, nil},
+		"id added under the old name": {`[{"name":"A"}]`, `[{"name":"A","id":"1"},{"name":"B"}]`, nil},
+		"twins renamed":               {`[{"name":"A"},{"name":"A"}]`, `[{"name":"B"},{"name":"C"}]`, []string{"A"}},
+		"one twin renamed":            {`[{"name":"A"},{"name":"A"}]`, `[{"name":"A"},{"name":"B"}]`, nil},
+		"nodes without a name":        {`[{}]`, `[{"type":"x"}]`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			nodes := func(s string) []any {
+				return mustDefinition(t, `{"connections":{},"nodes":`+s+`}`)["nodes"].([]any)
+			}
+			if got := renamedNodes(nodes(tc.old), nodes(tc.updated)); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The test framework cannot see warnings, so this calls ModifyPlan directly.
+func TestWorkflowModifyPlan_WarnsAboutRenamedNodes(t *testing.T) {
+	ctx := context.Background()
+	r := &workflowResource{}
+	var s resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &s)
+	empty := tftypes.NewValue(s.Schema.Type().TerraformType(ctx), nil)
+	model := func(node string) workflowModel {
+		return workflowModel{
+			Definition: types.StringValue(`{"connections":{},"nodes":[{"name":"` + node + `"}]}`),
+			TagIDs:     types.SetNull(types.StringType),
+		}
+	}
+	for updated, want := range map[string]int{"Old hook": 0, "New hook": 1} {
+		state := tfsdk.State{Schema: s.Schema, Raw: empty}
+		plan := tfsdk.Plan{Schema: s.Schema, Raw: empty}
+		if diags := append(state.Set(ctx, model("Old hook")), plan.Set(ctx, model(updated))...); diags.HasError() {
+			t.Fatal(diags)
+		}
+		var resp resource.ModifyPlanResponse
+		r.ModifyPlan(ctx, resource.ModifyPlanRequest{State: state, Plan: plan}, &resp)
+		if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != want {
+			t.Fatalf("%s: got %v, want %d warnings", updated, resp.Diagnostics, want)
+		}
+		if want == 1 && !strings.Contains(resp.Diagnostics[0].Detail(), "Old hook") {
+			t.Errorf("the warning does not name the node: %s", resp.Diagnostics[0].Detail())
+		}
 	}
 }
 
