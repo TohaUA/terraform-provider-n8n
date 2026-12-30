@@ -24,6 +24,9 @@ terraform-plugin-framework (protocol 6). The design is in `docs/superpowers/spec
 | `task lint` | Linters |
 | `task generate-docs` | Regenerates `docs/` |
 
+To test on PostgreSQL, set `COMPOSE_FILE=docker-compose.yml:docker-compose.postgres.yml` after
+`task n8n-down`. CI tests both databases.
+
 To test with OpenTofu, set `TF_ACC_TERRAFORM_PATH=$(which tofu)` and
 `TF_ACC_PROVIDER_HOST=registry.opentofu.org`.
 

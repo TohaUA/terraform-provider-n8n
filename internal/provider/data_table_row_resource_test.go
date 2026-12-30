@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/compare"
@@ -158,9 +159,13 @@ func TestAccDataTableRow_disappears(t *testing.T) {
 }
 
 // On SQLite, n8n gives the ID of a deleted last row to the next one. Terraform
-// must not take that row for its own.
+// must not take that row for its own. PostgreSQL never reuses an ID.
 func TestAccDataTableRow_reusedIDIsAnotherRow(t *testing.T) {
 	table := tableConfig(randName(), "", "a:string")
+	var theirs int64
+	checkTheirs := func(s *terraform.State) error {
+		return remoteRow(t, theirs, map[string]string{"a": "theirs"})(s)
+	}
 	cfg := table + rowConfig(`a = "mine"`)
 	tableTest(t,
 		resource.TestStep{
@@ -169,7 +174,11 @@ func TestAccDataTableRow_reusedIDIsAnotherRow(t *testing.T) {
 				if err := c.DeleteRow(ctx, id, 1); err != nil {
 					return err
 				}
-				_, err := c.InsertRow(ctx, id, map[string]any{"a": "theirs"})
+				inserted, err := c.InsertRow(ctx, id, map[string]any{"a": "theirs"})
+				if err != nil {
+					return err
+				}
+				theirs, err = strconv.ParseInt(fmt.Sprint(inserted["id"]), 10, 64)
 				return err
 			}),
 			ExpectNonEmptyPlan: true,
@@ -180,11 +189,21 @@ func TestAccDataTableRow_reusedIDIsAnotherRow(t *testing.T) {
 				PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(row, plancheck.ResourceActionCreate)},
 			},
 			Check: resource.ComposeAggregateTestCheckFunc(
-				remoteRow(t, 1, map[string]string{"a": "theirs"}),
-				remoteRow(t, 2, map[string]string{"a": "mine"}),
+				checkTheirs,
+				func(s *terraform.State) error {
+					id, err := resourceID(s, row)
+					if err != nil {
+						return err
+					}
+					mine, err := strconv.ParseInt(id, 10, 64)
+					if err != nil {
+						return err
+					}
+					return remoteRow(t, mine, map[string]string{"a": "mine"})(s)
+				},
 			),
 		},
-		resource.TestStep{Config: table, Check: remoteRow(t, 1, map[string]string{"a": "theirs"})},
+		resource.TestStep{Config: table, Check: checkTheirs},
 	)
 }
 

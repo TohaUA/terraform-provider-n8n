@@ -7,7 +7,7 @@ This is an independent community project. It is not affiliated with n8n GmbH.
 
 ## Requirements
 
-- n8n 3.7.6 or later
+- n8n 3.7.6 or later, on SQLite or PostgreSQL
 - Terraform 1.11 or later, or OpenTofu 1.11 or later
 
 ## Resources
@@ -68,6 +68,9 @@ resource "n8n_workflow" "report" {
   published  = true
 }
 ```
+
+OpenTofu looks in its own registry, where this provider is not listed yet. Write the source out in
+full there: `registry.terraform.io/tohaua/n8n`.
 
 Set the API key in `N8N_API_KEY`. Create it in n8n under **Settings > n8n API**.
 

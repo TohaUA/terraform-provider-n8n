@@ -217,8 +217,9 @@ ID from another resource's `project_id`. Changing it:
   the version is unchanged, the provider sends the masked headers back.
 
 ### `n8n_custom_field`
-- Absent from 3.7.6 and present in 3.8.0 source. Added last, tested against 3.8. On older
-  versions it reports the required version.
+- Postponed. The public API for it is only in n8n's development branch (2026-12-30), not in 3.8.4,
+  and the feature is off unless `N8N_ENV_FEAT_CUSTOM_FIELDS` is set. Added once a release has it. On
+  older versions it reports the required version.
 
 ## Data sources
 

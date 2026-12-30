@@ -111,6 +111,23 @@ data "n8n_workflows" "none" {
 	)
 }
 
+// n8n puts the name into a LIKE pattern, in which these characters are special.
+func TestAccData_nameWithPatternCharacters(t *testing.T) {
+	name := randName() + `-a\b%_c`
+	dataTest(t, resource.TestStep{
+		Config: fmt.Sprintf(`
+resource "n8n_workflow" "w" {
+  name       = %q
+  definition = jsonencode({ nodes = [], connections = {} })
+}
+data "n8n_workflow" "w" {
+  name = n8n_workflow.w.name
+}
+`, name) + output("same", "data.n8n_workflow.w.id == n8n_workflow.w.id"),
+		Check: outputs(map[string]string{"same": "true"}),
+	})
+}
+
 func TestAccData_credentials(t *testing.T) {
 	name := randName()
 	cfg := credentialConfig(name, "pw", 1, `description = "about"`) + fmt.Sprintf(`
