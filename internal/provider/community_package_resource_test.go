@@ -43,18 +43,10 @@ func packageTest(t *testing.T, steps ...resource.TestStep) {
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
-		CheckDestroy: func(s *terraform.State) error {
-			for _, rs := range s.RootModule().Resources {
-				if rs.Type != "n8n_community_package" {
-					continue
-				}
-				name := rs.Primary.Attributes["name"]
-				if _, err := testAccClient(t).GetPackage(context.Background(), name); !client.IsNotFound(err) {
-					return fmt.Errorf("package %s is still installed (err = %w)", name, err)
-				}
-			}
-			return nil
-		},
+		CheckDestroy: checkDestroyed("n8n_community_package", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetPackage(ctx, rs.Attributes["name"])
+			return err
+		}),
 		Steps: steps,
 	})
 }
@@ -170,9 +162,7 @@ func TestCommunityPackage_warnsWhenNotLoaded(t *testing.T) {
 		}
 		ctx := context.Background()
 		r := &communityPackageResource{client: c}
-		var schema fwresource.SchemaResponse
-		r.Schema(ctx, fwresource.SchemaRequest{}, &schema)
-		state := tfsdk.State{Schema: schema.Schema}
+		state := tfsdk.State{Schema: schemaOf(r)}
 		if diags := state.Set(ctx, communityPackageModel{types.StringValue("n8n-nodes-a"), types.StringValue("1.0.0")}); diags.HasError() {
 			t.Fatal(diags)
 		}

@@ -52,10 +52,23 @@ func projectIDValidators() []validator.String {
 	return []validator.String{stringvalidator.LengthAtLeast(1), stringvalidator.NoneOf(client.PersonalProject)}
 }
 
-// notBlank also covers the Unicode spaces that n8n trims. It trims a blank
-// credential description to nothing, which would be a change on every plan.
+// notSpace is any character that n8n does not trim. It trims Unicode spaces too.
+const notSpace = `[^\s\v\p{Z}\x{FEFF}]`
+
+var (
+	notBlankPattern = regexp.MustCompile(notSpace)
+	trimmedPattern  = regexp.MustCompile(`(?s)^` + notSpace + `(.*` + notSpace + `)?$`)
+)
+
+// notBlank is for text that n8n trims to nothing, which would be a change on
+// every plan.
 func notBlank() validator.String {
-	return stringvalidator.RegexMatches(regexp.MustCompile(`[^\s\v\p{Z}\x{FEFF}]`), "must not be blank; leave it out instead")
+	return stringvalidator.RegexMatches(notBlankPattern, "must not be blank; leave it out instead")
+}
+
+// trimmed is for names that n8n trims, which would be a change on every plan.
+func trimmed() validator.String {
+	return stringvalidator.RegexMatches(trimmedPattern, "must not start or end with a space")
 }
 
 func idAttribute() schema.StringAttribute {

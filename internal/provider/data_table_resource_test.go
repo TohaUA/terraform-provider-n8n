@@ -38,7 +38,11 @@ func tableTest(t *testing.T, steps ...resource.TestStep) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
-		Steps:                    steps,
+		CheckDestroy: checkDestroyed("n8n_data_table", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetDataTable(ctx, rs.ID)
+			return err
+		}),
+		Steps: steps,
 	})
 }
 
@@ -174,12 +178,20 @@ func TestAccDataTable_invalidColumns(t *testing.T) {
 		invalid(`reserved`, "UpdatedAt:date"),
 		invalid(`must\s+start\s+with\s+a\s+letter`, "1abc:string"),
 		invalid(`value\s+must\s+be\s+one\s+of`, "a:text"),
-		resource.TestStep{
-			Config:      tableConfig(" tfacc-never", "", "a:string"),
+	)
+}
+
+// n8n trims Unicode spaces too.
+func TestAccDataTable_untrimmedName(t *testing.T) {
+	var steps []resource.TestStep
+	for _, name := range []string{" tfacc-never", "tfacc-never\n", "tfacc-never\u00a0", "\ufefftfacc-never"} {
+		steps = append(steps, resource.TestStep{
+			Config:      tableConfig(name, "", "a:string"),
 			PlanOnly:    true,
 			ExpectError: regexp.MustCompile(`start\s+or\s+end\s+with\s+a\s+space`),
-		},
-	)
+		})
+	}
+	tableTest(t, steps...)
 }
 
 func TestAccDataTable_disappears(t *testing.T) {
@@ -235,17 +247,16 @@ func TestAccDataTable_keepsUnplannedColumn(t *testing.T) {
 func TestDataTable_WarnsBeforeLosingData(t *testing.T) {
 	ctx := context.Background()
 	r := &dataTableResource{}
-	var s fwresource.SchemaResponse
-	r.Schema(ctx, fwresource.SchemaRequest{}, &s)
+	s := schemaOf(r)
 
 	planned := func(columns any) fwresource.ModifyPlanResponse {
 		t.Helper()
-		state := tfsdk.State{Schema: s.Schema}
+		state := tfsdk.State{Schema: s}
 		diags := state.Set(ctx, dataTableModel{
 			ID: types.StringValue("T"), Name: types.StringValue("n"), ProjectID: types.StringValue("P"),
 			Columns: []column{{"a", "string"}, {"b", "string"}},
 		})
-		plan := tfsdk.Plan{Schema: s.Schema, Raw: state.Raw.Copy()}
+		plan := tfsdk.Plan{Schema: s, Raw: state.Raw.Copy()}
 		diags.Append(plan.SetAttribute(ctx, columnsPath, columns)...)
 		if diags.HasError() {
 			t.Fatal(diags)

@@ -32,8 +32,6 @@ var (
 	columnObjectType = types.ObjectType{AttrTypes: map[string]attr.Type{"name": types.StringType, "type": types.StringType}}
 
 	columnNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
-	// n8n trims names, which would show up as a change in every plan.
-	trimmedPattern = regexp.MustCompile(`(?s)^\S(.*\S)?$`)
 )
 
 type dataTableResource struct {
@@ -58,7 +56,8 @@ func (r *dataTableResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 		MarkdownDescription: "A data table, which workflows can read and write.\n\n" +
 			"Columns are matched by name. Adding, removing and reordering them happens in place, and the other columns keep " +
 			"their data. Renaming a column removes it and adds an empty one, and so does changing its type: " +
-			"**the data in it is lost**. The plan warns about that.\n\n" +
+			"**the data in it is lost**. The plan warns about that. To rename a column and keep its data, " +
+			"rename it in n8n first and then in the configuration.\n\n" +
 			"Destroying the table deletes all its rows, including those that workflows wrote.",
 		Attributes: map[string]schema.Attribute{
 			"id": idAttribute(),
@@ -67,7 +66,7 @@ func (r *dataTableResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				MarkdownDescription: "Table name, unique within its project.",
 				Validators: []validator.String{
 					stringvalidator.UTF8LengthBetween(1, 128),
-					stringvalidator.RegexMatches(trimmedPattern, "must not start or end with a space"),
+					trimmed(),
 				},
 			},
 			"project_id": schema.StringAttribute{
@@ -143,14 +142,6 @@ func (r *dataTableResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 			fmt.Sprintf("These columns are deleted with all their data: %s. n8n cannot change a column's type, and a renamed "+
 				"column is a new, empty one to Terraform. To keep the data when renaming, rename the column in n8n first.", quoteAll(names)))
 	}
-}
-
-func quoteAll(names []string) string {
-	quoted := make([]string, len(names))
-	for i, n := range names {
-		quoted[i] = fmt.Sprintf("%q", n)
-	}
-	return strings.Join(quoted, ", ")
 }
 
 func (r *dataTableResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

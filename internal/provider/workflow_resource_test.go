@@ -50,17 +50,10 @@ func workflowTest(t *testing.T, steps ...resource.TestStep) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
-		CheckDestroy: func(s *terraform.State) error {
-			for _, rs := range s.RootModule().Resources {
-				if rs.Type != "n8n_workflow" {
-					continue
-				}
-				if _, err := testAccClient(t).GetWorkflow(context.Background(), rs.Primary.ID); !client.IsNotFound(err) {
-					return fmt.Errorf("workflow %s still exists (err = %w)", rs.Primary.ID, err)
-				}
-			}
-			return nil
-		},
+		CheckDestroy: checkDestroyed("n8n_workflow", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetWorkflow(ctx, rs.ID)
+			return err
+		}),
 		Steps: steps,
 	})
 }

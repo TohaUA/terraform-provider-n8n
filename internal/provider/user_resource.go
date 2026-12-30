@@ -148,8 +148,8 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 	existing, err := r.client.GetUser(ctx, email)
 	if err == nil {
 		resp.Diagnostics.AddAttributeError(path.Root("email"), "The user already exists",
-			fmt.Sprintf("n8n already has an account for %s. To manage it with Terraform, import it: "+
-				"terraform import n8n_user.<name> %s\n\nAfter that, destroying the resource deletes the account.", email, existing.ID))
+			fmt.Sprintf("n8n already has an account for %s.%s\n\nAfter that, destroying the resource deletes the account.",
+				email, importHint("n8n_user", existing.ID)))
 		return
 	}
 	if !client.IsNotFound(err) {

@@ -39,17 +39,10 @@ func userTest(t *testing.T, steps ...resource.TestStep) {
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccFactories,
-		CheckDestroy: func(s *terraform.State) error {
-			for _, rs := range s.RootModule().Resources {
-				if rs.Type != "n8n_user" {
-					continue
-				}
-				if _, err := testAccClient(t).GetUser(context.Background(), rs.Primary.ID); !client.IsNotFound(err) {
-					return fmt.Errorf("user %s still exists (err = %w)", rs.Primary.ID, err)
-				}
-			}
-			return nil
-		},
+		CheckDestroy: checkDestroyed("n8n_user", func(ctx context.Context, rs *terraform.InstanceState) error {
+			_, err := testAccClient(t).GetUser(ctx, rs.ID)
+			return err
+		}),
 		Steps: steps,
 	})
 }
@@ -352,9 +345,8 @@ func TestAccUser_failedMailKeepsTheUser(t *testing.T) {
 func TestUser_destroyWarnsWithoutTransfer(t *testing.T) {
 	ctx := context.Background()
 	r := &userResource{}
-	var s fwresource.SchemaResponse
-	r.Schema(ctx, fwresource.SchemaRequest{}, &s)
-	typ := s.Schema.Type().TerraformType(ctx)
+	s := schemaOf(r)
+	typ := s.Type().TerraformType(ctx)
 	for name, tc := range map[string]struct {
 		project  any
 		warnings int
@@ -368,8 +360,8 @@ func TestUser_destroyWarnsWithoutTransfer(t *testing.T) {
 		})
 		var resp fwresource.ModifyPlanResponse
 		r.ModifyPlan(ctx, fwresource.ModifyPlanRequest{
-			State: tfsdk.State{Schema: s.Schema, Raw: state},
-			Plan:  tfsdk.Plan{Schema: s.Schema, Raw: tftypes.NewValue(typ, nil)},
+			State: tfsdk.State{Schema: s, Raw: state},
+			Plan:  tfsdk.Plan{Schema: s, Raw: tftypes.NewValue(typ, nil)},
 		}, &resp)
 		if resp.Diagnostics.HasError() || resp.Diagnostics.WarningsCount() != tc.warnings {
 			t.Errorf("%s: diagnostics = %v, want %d warning(s)", name, resp.Diagnostics, tc.warnings)

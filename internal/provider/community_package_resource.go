@@ -80,8 +80,7 @@ func (r *communityPackageResource) Create(ctx context.Context, req resource.Crea
 	name := plan.Name.ValueString()
 	if err := r.client.InstallPackage(ctx, name, plan.Version.ValueString()); err != nil {
 		if strings.Contains(err.Error(), "is already installed") {
-			err = fmt.Errorf("%w\n\nTo manage the installed package with Terraform, import it: "+
-				"terraform import <resource address> %s", err, name)
+			err = fmt.Errorf("%w%s", err, importHint("n8n_community_package", name))
 		}
 		addPackageError(&resp.Diagnostics, "installing the community package", err)
 		return

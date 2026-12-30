@@ -140,9 +140,8 @@ func TestRenamedNodes(t *testing.T) {
 func TestWorkflowModifyPlan_WarnsAboutRenamedNodes(t *testing.T) {
 	ctx := context.Background()
 	r := &workflowResource{}
-	var s resource.SchemaResponse
-	r.Schema(ctx, resource.SchemaRequest{}, &s)
-	empty := tftypes.NewValue(s.Schema.Type().TerraformType(ctx), nil)
+	s := schemaOf(r)
+	empty := tftypes.NewValue(s.Type().TerraformType(ctx), nil)
 	model := func(node string) workflowModel {
 		return workflowModel{
 			Definition: types.StringValue(`{"connections":{},"nodes":[{"name":"` + node + `"}]}`),
@@ -150,8 +149,8 @@ func TestWorkflowModifyPlan_WarnsAboutRenamedNodes(t *testing.T) {
 		}
 	}
 	for updated, want := range map[string]int{"Old hook": 0, "New hook": 1} {
-		state := tfsdk.State{Schema: s.Schema, Raw: empty}
-		plan := tfsdk.Plan{Schema: s.Schema, Raw: empty}
+		state := tfsdk.State{Schema: s, Raw: empty}
+		plan := tfsdk.Plan{Schema: s, Raw: empty}
 		if diags := append(state.Set(ctx, model("Old hook")), plan.Set(ctx, model(updated))...); diags.HasError() {
 			t.Fatal(diags)
 		}

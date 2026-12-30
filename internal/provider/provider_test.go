@@ -2,14 +2,18 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/tohaua/terraform-provider-n8n/internal/client"
 )
@@ -39,6 +43,27 @@ func testAccClient(t *testing.T) *client.Client {
 
 // n8n limits tag names to 24 characters.
 func randName() string { return "tfacc-" + acctest.RandString(12) }
+
+// checkDestroyed fails if get still finds a resource of the type.
+func checkDestroyed(resourceType string, get func(context.Context, *terraform.InstanceState) error) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		for address, rs := range s.RootModule().Resources {
+			if rs.Type != resourceType {
+				continue
+			}
+			if err := get(context.Background(), rs.Primary); !client.IsNotFound(err) {
+				return fmt.Errorf("%s still exists in n8n (err = %w)", address, err)
+			}
+		}
+		return nil
+	}
+}
+
+func schemaOf(r fwresource.Resource) schema.Schema {
+	var resp fwresource.SchemaResponse
+	r.Schema(context.Background(), fwresource.SchemaRequest{}, &resp)
+	return resp.Schema
+}
 
 func TestProvider_Schema(t *testing.T) {
 	server, err := testAccFactories["n8n"]()

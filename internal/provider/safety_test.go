@@ -178,6 +178,7 @@ func TestResendsAfterImport(t *testing.T) {
 func TestAccProjectAliasIsRejected(t *testing.T) {
 	for typ, rest := range map[string]string{
 		"n8n_folder":     ``,
+		"n8n_data_table": `columns = []`,
 		"n8n_credential": "type = \"httpBasicAuth\"\n data_wo = \"{}\"",
 		"n8n_workflow":   "definition = jsonencode({ nodes = [], connections = {} })",
 	} {

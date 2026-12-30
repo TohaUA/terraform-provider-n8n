@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -129,14 +128,14 @@ func (r *workflowResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 	if len(removed) > 0 {
 		resp.Diagnostics.AddAttributeWarning(path.Root("definition"), "Removed workflow settings keep their value",
 			fmt.Sprintf("n8n does not reset a setting that is left out, so these keep their current value: %s. "+
-				"To change one, give it an explicit value.", strings.Join(removed, ", ")))
+				"To change one, give it an explicit value.", quoteAll(removed)))
 	}
 	renamed := renamedNodes(old["nodes"].([]any), updated["nodes"].([]any))
 	if len(renamed) > 0 {
 		resp.Diagnostics.AddAttributeWarning(path.Root("definition"), "Renamed nodes get a new ID",
 			fmt.Sprintf("Nodes without an id are recognised by their name, and these names are gone: %s. "+
 				"If you renamed a node, n8n treats it as a new one with a new ID, and a webhook may get a new address. "+
-				"To prevent that, copy the node's current id and webhookId from n8n into the definition.", strings.Join(renamed, ", ")))
+				"To prevent that, copy the node's current id and webhookId from n8n into the definition.", quoteAll(renamed)))
 	}
 }
 

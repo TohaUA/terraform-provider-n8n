@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 
@@ -24,4 +25,17 @@ func addAPIError(diags *diag.Diagnostics, action string, err error) {
 		detail += "\n\nThe API key may lack the scope for this operation, or its owner may lack the permission."
 	}
 	diags.AddError(fmt.Sprintf("Error %s", action), detail)
+}
+
+// importHint ends an error about an object that exists already.
+func importHint(resourceType, id string) string {
+	return fmt.Sprintf("\n\nTo manage it with Terraform, import it: terraform import %s.<name> %s", resourceType, id)
+}
+
+func quoteAll(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = fmt.Sprintf("%q", n)
+	}
+	return strings.Join(quoted, ", ")
 }
