@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.1.0](https://github.com/TohaUA/terraform-provider-n8n/compare/v0.0.0...v0.1.0) (2026-12-30)
+
+### Features
+
+* add data tables, community packages and users ([#5](https://github.com/TohaUA/terraform-provider-n8n/issues/5)) ([9018998](https://github.com/TohaUA/terraform-provider-n8n/commit/9018998896b8a971ecaff06575dacc401826858e))
+* agents, skills, AI preferences and instance settings ([#6](https://github.com/TohaUA/terraform-provider-n8n/issues/6)) ([13ad119](https://github.com/TohaUA/terraform-provider-n8n/commit/13ad1195407c3cfbd8105e605fc4f9f5a7565dd7))
+* data sources ([#7](https://github.com/TohaUA/terraform-provider-n8n/issues/7)) ([ed84d08](https://github.com/TohaUA/terraform-provider-n8n/commit/ed84d081e38c595c4c88ec2de456649bbc08653c))
