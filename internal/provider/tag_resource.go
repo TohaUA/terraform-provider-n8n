@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -49,6 +50,12 @@ func (r *tagResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 // back and the two would never match.
 func projectIDValidators() []validator.String {
 	return []validator.String{stringvalidator.LengthAtLeast(1), stringvalidator.NoneOf(client.PersonalProject)}
+}
+
+// notBlank also covers the Unicode spaces that n8n trims. It trims a blank
+// credential description to nothing, which would be a change on every plan.
+func notBlank() validator.String {
+	return stringvalidator.RegexMatches(regexp.MustCompile(`[^\s\v\p{Z}\x{FEFF}]`), "must not be blank; leave it out instead")
 }
 
 func idAttribute() schema.StringAttribute {

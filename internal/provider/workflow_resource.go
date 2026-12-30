@@ -61,7 +61,7 @@ func (r *workflowResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"description": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Workflow description.",
-				Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
+				Validators:          []validator.String{notBlank()},
 			},
 			"definition": schema.StringAttribute{
 				Required: true,

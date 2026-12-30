@@ -265,3 +265,15 @@ func TestAccWorkflow_invalidDefinition(t *testing.T) {
 		ExpectError: regexp.MustCompile(`connections`),
 	})
 }
+
+func TestAccWorkflow_blankDescription(t *testing.T) {
+	var steps []resource.TestStep
+	for _, blank := range []string{`""`, `"  "`, `"\t\n"`, `"\u00a0"`} {
+		steps = append(steps, resource.TestStep{
+			Config:      workflowConfig(randName(), `{"nodes":[],"connections":{}}`, "description = "+blank),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`must\s+not\s+be\s+blank`),
+		})
+	}
+	workflowTest(t, steps...)
+}

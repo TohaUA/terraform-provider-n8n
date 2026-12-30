@@ -129,6 +129,18 @@ func TestAccCredential_invalid(t *testing.T) {
 	)
 }
 
+func TestAccCredential_blankDescription(t *testing.T) {
+	var steps []resource.TestStep
+	for _, blank := range []string{`""`, `"  "`, `"\t\n"`, `"\u00a0"`} {
+		steps = append(steps, resource.TestStep{
+			Config:      credentialConfig(randName(), "p", 1, "description = "+blank),
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`must\s+not\s+be\s+blank`),
+		})
+	}
+	credentialTest(t, steps...)
+}
+
 func TestAccCredential_disappears(t *testing.T) {
 	cfg := credentialConfig(randName(), "s", 1, "")
 	credentialTest(t,
