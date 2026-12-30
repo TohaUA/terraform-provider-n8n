@@ -1,0 +1,1 @@
+terraform import n8n_data_table.countries 9we0F8m8KSHzSO5j
