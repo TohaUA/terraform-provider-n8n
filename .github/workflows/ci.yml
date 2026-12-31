@@ -90,9 +90,6 @@ jobs:
   # The one check for branch protection to require, so that a change of the matrix
   # does not change the settings. GitHub counts a skipped required check as
   # passed, so this job always runs, and fails if a job above was skipped.
-  #
-  # Before main requires it: semantic-release pushes a new commit to main, which
-  # cannot have this check yet. Without a bypass for it, no release is possible.
   ci-passed:
     name: CI passed
     needs: [check, acceptance]

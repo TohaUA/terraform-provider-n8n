@@ -1,6 +1,10 @@
 # semantic-release picks the version and tags it without access to the GPG key.
 # goreleaser then builds, signs and publishes that tag.
 #
+# A release commits nothing: the tag is on the very commit that passed CI, and
+# main can require checks. The notes are in the GitHub release, not in
+# CHANGELOG.md, and ci.yml checks that docs/ is up to date.
+#
 # Started by hand, so that every release is a decision, and only for a commit
 # that passed CI on main. Needs the secrets
 # TERRAFORM_GPG_SIGNING_KEY and TERRAFORM_GPG_SIGN_KEY_PW. Without a v0.0.0 tag
@@ -45,22 +49,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: "go.mod"
-          cache: true
-
       - name: Release
         id: release
         uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
         with:
           semantic_version: "25.0.9"
           extra_plugins: |
-            "@semantic-release/changelog@6.0.3"
             "@semantic-release/commit-analyzer@13.0.1"
-            "@semantic-release/exec@7.1.0"
-            "@semantic-release/git@10.0.1"
             "@semantic-release/release-notes-generator@14.1.1"
             "conventional-changelog-conventionalcommits@9.3.1"
         env:
