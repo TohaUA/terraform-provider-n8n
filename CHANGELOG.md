@@ -1,5 +1,7 @@
 # Changelog
 
+The notes for versions after 0.1.2 are in the [GitHub releases](https://github.com/TohaUA/terraform-provider-n8n/releases).
+
 ## [0.1.2](https://github.com/TohaUA/terraform-provider-n8n/compare/v0.1.1...v0.1.2) (2026-12-31)
 
 ### Bug Fixes
