@@ -1,0 +1,46 @@
+# Separate from ci.yml on purpose. A release needs a successful CI run, and an
+# advisory published today would fail that run for code that did not change, and
+# so block even the release that fixes it.
+#
+# gosec is not here: golangci-lint runs it in ci.yml.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # New advisories appear without a commit.
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A secret that was committed and then deleted is still public.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # The cache key is the same as in ci.yml. If this job saved first, the
+          # tests would get a cache without their packages.
+          cache: false
+      # The logs are public, so a finding must not print the secret.
+      - name: Look for secrets in the git history
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact --verbose
+      # Fails only for vulnerabilities that the code can reach.
+      - name: Look for known vulnerabilities
+        if: ${{ !cancelled() }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
