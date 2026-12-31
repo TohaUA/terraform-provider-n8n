@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.2](https://github.com/TohaUA/terraform-provider-n8n/compare/v0.1.1...v0.1.2) (2026-12-31)
+
+### Bug Fixes
+
+* **deps:** update dependencies with known vulnerabilities ([#9](https://github.com/TohaUA/terraform-provider-n8n/issues/9)) ([a644b1b](https://github.com/TohaUA/terraform-provider-n8n/commit/a644b1bf135fdb33b95dbb3afc593338904b098b))
+
 ## [0.1.1](https://github.com/TohaUA/terraform-provider-n8n/compare/v0.1.0...v0.1.1) (2026-12-30)
 
 ### Bug Fixes
